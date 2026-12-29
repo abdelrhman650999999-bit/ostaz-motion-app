@@ -44,6 +44,13 @@ export const STUDIO_FONTS: StudioFontOption[] = [
     pptxFont: "Changa",
     cssVar: "--font-changa",
   },
+  {
+    id: "alexandria",
+    label: "إسكندرية (حديث)",
+    canvasFont: "Alexandria, Cairo, sans-serif",
+    pptxFont: "Alexandria",
+    cssVar: "--font-alexandria",
+  },
 ];
 
 export interface StudioPaletteOption {
@@ -110,6 +117,42 @@ export const STUDIO_PALETTES: StudioPaletteOption[] = [
     accent2: "#d97706",
     accentHex: "0D9488",
     accent2Hex: "D97706",
+  },
+  {
+    id: "ocean",
+    label: "أزرق محيطي",
+    swatch: "#0284c7",
+    accent: "#0284c7",
+    accent2: "#38bdf8",
+    accentHex: "0284C7",
+    accent2Hex: "38BDF8",
+  },
+  {
+    id: "olive",
+    label: "زيتوني تاريخي",
+    swatch: "#65a30d",
+    accent: "#65a30d",
+    accent2: "#ca8a04",
+    accentHex: "65A30D",
+    accent2Hex: "CA8A04",
+  },
+  {
+    id: "amber",
+    label: "عنبري فاخر",
+    swatch: "#d97706",
+    accent: "#d97706",
+    accent2: "#b45309",
+    accentHex: "D97706",
+    accent2Hex: "B45309",
+  },
+  {
+    id: "slate",
+    label: "فحمي وذهبي",
+    swatch: "#475569",
+    accent: "#475569",
+    accent2: "#f59e0b",
+    accentHex: "475569",
+    accent2Hex: "F59E0B",
   },
 ];
 
