@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { drawProgressiveStrokeIcon, pickIconForLayout } from "@/lib/strokeIcons";
 
 export interface AnnotationStroke {
@@ -34,6 +34,7 @@ interface WhiteboardCanvasProps {
   drawTool?: "off" | "pen" | "highlighter";
   drawColor?: string;
   onAddAnnotation?: (stroke: AnnotationStroke) => void;
+  externalCanvasRef?: MutableRefObject<HTMLCanvasElement | null>;
 }
 
 interface ThemePalette {
@@ -280,10 +281,18 @@ export default function WhiteboardCanvas({
   drawTool = "off",
   drawColor = "#ef4444",
   onAddAnnotation,
+  externalCanvasRef,
 }: WhiteboardCanvasProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [liveStroke, setLiveStroke] = useState<AnnotationStroke | null>(null);
   const isDrawingRef = useRef(false);
+
+  function setRefs(el: HTMLCanvasElement | null) {
+    localCanvasRef.current = el;
+    if (externalCanvasRef) {
+      externalCanvasRef.current = el;
+    }
+  }
 
   function getNormCoords(e: React.PointerEvent<HTMLCanvasElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -319,7 +328,7 @@ export default function WhiteboardCanvas({
   }
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = localCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -406,15 +415,7 @@ export default function WhiteboardCanvas({
       ctx.font = `900 ${aspect === "9:16" ? 78 : 84}px Cairo, sans-serif`;
       ctx.fillStyle = pal.ink;
       const titleY = aspect === "9:16" ? 820 : 540;
-      const tRes = drawRevealRTLText(
-        ctx,
-        slide.title,
-        W / 2,
-        titleY,
-        contentW,
-        (p - 0.3) / 0.35,
-        "center"
-      );
+      const tRes = drawRevealRTLText(ctx, slide.title, W / 2, titleY, contentW, (p - 0.3) / 0.35, "center");
       if (tRes.active) activeTip = tRes;
 
       const lineP = easeOutCubic((p - 0.58) / 0.14);
@@ -428,66 +429,31 @@ export default function WhiteboardCanvas({
       if (slide.subtitle) {
         ctx.font = `700 ${aspect === "9:16" ? 44 : 42}px Cairo, sans-serif`;
         ctx.fillStyle = pal.subInk;
-        const sRes = drawRevealRTLText(
-          ctx,
-          slide.subtitle,
-          W / 2,
-          titleY + 120,
-          contentW,
-          (p - 0.65) / 0.25,
-          "center"
-        );
+        const sRes = drawRevealRTLText(ctx, slide.subtitle, W / 2, titleY + 120, contentW, (p - 0.65) / 0.25, "center");
         if (sRes.active) activeTip = sRes;
       }
     } else {
       const iconSize = aspect === "9:16" ? 130 : 120;
       const iconProg = clamp01(p / 0.2);
-      const iconTip = drawProgressiveStrokeIcon(
-        ctx,
-        iconKey,
-        padX,
-        130,
-        iconSize,
-        iconProg,
-        pal.accent,
-        6
-      );
+      const iconTip = drawProgressiveStrokeIcon(ctx, iconKey, padX, 130, iconSize, iconProg, pal.accent, 6);
       if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
 
       ctx.font = `900 ${aspect === "9:16" ? 60 : 62}px Cairo, sans-serif`;
       ctx.fillStyle = pal.ink;
-      const tRes = drawRevealRTLText(
-        ctx,
-        slide.title,
-        W - padX,
-        200,
-        contentW - iconSize - 36,
-        (p - 0.08) / 0.2,
-        "right"
-      );
+      const tRes = drawRevealRTLText(ctx, slide.title, W - padX, 200, contentW - iconSize - 36, (p - 0.08) / 0.2, "right");
       if (tRes.active) activeTip = tRes;
 
       if (slide.subtitle) {
         ctx.font = `700 ${aspect === "9:16" ? 36 : 34}px Cairo, sans-serif`;
         ctx.fillStyle = pal.subInk;
-        const sRes = drawRevealRTLText(
-          ctx,
-          slide.subtitle,
-          W - padX,
-          260,
-          contentW - iconSize - 36,
-          (p - 0.22) / 0.14,
-          "right"
-        );
+        const sRes = drawRevealRTLText(ctx, slide.subtitle, W - padX, 260, contentW - iconSize - 36, (p - 0.22) / 0.14, "right");
         if (sRes.active) activeTip = sRes;
       }
 
       const bodyTop = 330;
 
       if (slide.layout === "bullets") {
-        const bullets = Array.isArray(slide.content?.bullets)
-          ? (slide.content.bullets as string[])
-          : [];
+        const bullets = Array.isArray(slide.content?.bullets) ? (slide.content.bullets as string[]) : [];
         const rowH = aspect === "9:16" ? 190 : 145;
         bullets.slice(0, 4).forEach((b, i) => {
           const segStart = 0.3 + i * 0.16;
@@ -515,27 +481,14 @@ export default function WhiteboardCanvas({
 
           ctx.font = "700 40px Cairo, sans-serif";
           ctx.fillStyle = pal.ink;
-          const res = drawRevealRTLText(
-            ctx,
-            b,
-            W - padX - 114,
-            y + rowH / 2 + 13,
-            contentW - 140,
-            itemP,
-            "right"
-          );
+          const res = drawRevealRTLText(ctx, b, W - padX - 114, y + rowH / 2 + 13, contentW - 140, itemP, "right");
           if (res.active) activeTip = res;
         });
       } else if (slide.layout === "compare") {
         const leftTitle = String(slide.content?.leftTitle || "الطرف الأول");
         const rightTitle = String(slide.content?.rightTitle || "الطرف الثاني");
-        const leftItems = Array.isArray(slide.content?.leftItems)
-          ? (slide.content.leftItems as string[])
-          : [];
-        const rightItems = Array.isArray(slide.content?.rightItems)
-          ? (slide.content.rightItems as string[])
-          : [];
-
+        const leftItems = Array.isArray(slide.content?.leftItems) ? (slide.content.leftItems as string[]) : [];
+        const rightItems = Array.isArray(slide.content?.rightItems) ? (slide.content.rightItems as string[]) : [];
         const colW = (contentW - 48) / 2;
         const cardH = aspect === "9:16" ? 760 : 580;
 
@@ -560,15 +513,7 @@ export default function WhiteboardCanvas({
           ctx.font = "700 34px Cairo, sans-serif";
           ctx.fillStyle = pal.ink;
           leftItems.slice(0, 4).forEach((it, idx) => {
-            const r = drawRevealRTLText(
-              ctx,
-              `• ${it}`,
-              rx + colW - 34,
-              bodyTop + 160 + idx * 96,
-              colW - 68,
-              (c1P - idx * 0.2) / 0.4,
-              "right"
-            );
+            const r = drawRevealRTLText(ctx, `• ${it}`, rx + colW - 34, bodyTop + 160 + idx * 96, colW - 68, (c1P - idx * 0.2) / 0.4, "right");
             if (r.active) activeTip = r;
           });
         }
@@ -594,22 +539,12 @@ export default function WhiteboardCanvas({
           ctx.font = "700 34px Cairo, sans-serif";
           ctx.fillStyle = pal.ink;
           rightItems.slice(0, 4).forEach((it, idx) => {
-            const r = drawRevealRTLText(
-              ctx,
-              `• ${it}`,
-              lx + colW - 34,
-              bodyTop + 160 + idx * 96,
-              colW - 68,
-              (c2P - idx * 0.2) / 0.4,
-              "right"
-            );
+            const r = drawRevealRTLText(ctx, `• ${it}`, lx + colW - 34, bodyTop + 160 + idx * 96, colW - 68, (c2P - idx * 0.2) / 0.4, "right");
             if (r.active) activeTip = r;
           });
         }
       } else if (slide.layout === "timeline") {
-        const steps = Array.isArray(slide.content?.steps)
-          ? (slide.content.steps as string[])
-          : [];
+        const steps = Array.isArray(slide.content?.steps) ? (slide.content.steps as string[]) : [];
         const count = Math.max(1, Math.min(3, steps.length));
         const boxW = (contentW - (count - 1) * 36) / count;
         const boxH = aspect === "9:16" ? 560 : 440;
@@ -702,9 +637,7 @@ export default function WhiteboardCanvas({
         });
       } else if (slide.layout === "quiz") {
         const qText = String(slide.content?.quizQ || "");
-        const opts = Array.isArray(slide.content?.quizOpts)
-          ? (slide.content.quizOpts as string[])
-          : [];
+        const opts = Array.isArray(slide.content?.quizOpts) ? (slide.content.quizOpts as string[]) : [];
         const correct = Number(slide.content?.quizCorrect ?? 0);
         const revealAnswer = p >= 0.78;
 
@@ -737,7 +670,6 @@ export default function WhiteboardCanvas({
       }
     }
 
-    // Teacher Freehand Annotations Layer (animated in last 25% or fully visible at 100%)
     const savedAnnotations = Array.isArray(slide.content?.annotations)
       ? (slide.content.annotations as AnnotationStroke[])
       : [];
@@ -747,7 +679,6 @@ export default function WhiteboardCanvas({
       renderAnnotationStrokes(ctx, [liveStroke], W, H, 1);
     }
 
-    // Footer Brand Watermark
     ctx.font = "700 24px Cairo, sans-serif";
     ctx.fillStyle = pal.subInk;
     ctx.globalAlpha = 0.6;
@@ -778,7 +709,7 @@ export default function WhiteboardCanvas({
 
   return (
     <canvas
-      ref={canvasRef}
+      ref={setRefs}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

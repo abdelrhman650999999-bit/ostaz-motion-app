@@ -27,6 +27,9 @@ import {
   Highlighter,
   Undo2,
   Eraser,
+  Film,
+  ImageDown,
+  Share2,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -47,7 +50,11 @@ const SURFACES = [
 
 const PEN_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#38bdf8"];
 
-function playMarkerTick(audioCtx: AudioContext, isChalk: boolean) {
+function playMarkerTick(
+  audioCtx: AudioContext,
+  isChalk: boolean,
+  dest?: AudioNode
+) {
   try {
     const dur = 0.045;
     const bufferSize = Math.floor(audioCtx.sampleRate * dur);
@@ -69,7 +76,7 @@ function playMarkerTick(audioCtx: AudioContext, isChalk: boolean) {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(audioCtx.destination);
+    gain.connect(dest || audioCtx.destination);
     noise.start();
   } catch {
     // Ignore autoplay restriction silently
@@ -80,13 +87,16 @@ export default function StudioPage() {
   const params = useParams();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const activeAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const exportCancelRef = useRef(false);
   const lessonId = String(params.id || "");
 
   const [lessonTitle, setLessonTitle] = useState("");
   const [subject, setSubject] = useState("");
   const [grade, setGrade] = useState("");
+  const [shareCode, setShareCode] = useState("");
   const [surface, setSurface] = useState("whiteboard");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
   const [pointerMode, setPointerMode] = useState<"hand" | "laser" | "none">("hand");
@@ -94,7 +104,6 @@ export default function StudioPage() {
   const [dialect, setDialect] = useState<"egyptian" | "msa">("egyptian");
   const [sfxEnabled, setSfxEnabled] = useState(true);
 
-  // Day 5: Freehand annotation + per-slide voiceover map
   const [drawTool, setDrawTool] = useState<"off" | "pen" | "highlighter">("off");
   const [drawColor, setDrawColor] = useState("#ef4444");
   const [voiceMap, setVoiceMap] = useState<Record<string, string>>({});
@@ -106,6 +115,12 @@ export default function StudioPage() {
   const [aiLoading, setAiLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [slideProgress, setSlideProgress] = useState(1);
+
+  // Day 6: Real Video Export State
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState("");
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+
   const [statusMsg, setStatusMsg] = useState<{
     text: string;
     isError?: boolean;
@@ -125,6 +140,7 @@ export default function StudioPage() {
       setLessonTitle(ls.title);
       setSubject(ls.subject || "");
       setGrade(ls.grade || "");
+      setShareCode(ls.share_code || "");
       setSurface(ls.surface || "whiteboard");
       setAspect(ls.aspect === "9:16" ? "9:16" : "16:9");
       setPointerMode(
@@ -149,13 +165,12 @@ export default function StudioPage() {
     fetchLesson();
   }, [lessonId, router]);
 
-  // 60fps playback + synced teacher voiceover per slide (zero music)
   useEffect(() => {
     if (activeAudioElRef.current) {
       activeAudioElRef.current.pause();
       activeAudioElRef.current = null;
     }
-    if (!isPlaying || slides.length === 0) return;
+    if (!isPlaying || exporting || slides.length === 0) return;
 
     const current = slides[activeIdx];
     const durMs = Math.max(2, Number(current?.duration) || 6) * 1000;
@@ -163,7 +178,6 @@ export default function StudioPage() {
     let lastTick = 0;
     let rafId = 0;
 
-    // Play recorded teacher voiceover for this slide if present
     const vUrl = current ? voiceMap[current.id] : undefined;
     if (vUrl) {
       const audio = new Audio(vUrl);
@@ -176,7 +190,6 @@ export default function StudioPage() {
       const p = Math.min(1, elapsed / durMs);
       setSlideProgress(p);
 
-      // Marker SFX only when no voiceover or very subtle
       if (sfxEnabled && !vUrl && pointerMode === "hand" && p < 0.85 && now - lastTick > 130) {
         lastTick = now;
         if (!audioCtxRef.current && typeof window !== "undefined") {
@@ -211,10 +224,181 @@ export default function StudioPage() {
         activeAudioElRef.current = null;
       }
     };
-  }, [isPlaying, activeIdx, slides, sfxEnabled, pointerMode, surface, voiceMap]);
+  }, [isPlaying, exporting, activeIdx, slides, sfxEnabled, pointerMode, surface, voiceMap]);
 
-  async function patchLessonSettings(patch: Record<string, string>) {
+  async function patchLessonSettings(patch: Record<string, unknown>) {
     await supabase.from("lessons").update(patch).eq("id", lessonId);
+  }
+
+  // Day 6: 1-Tap High-Res PNG Export
+  function exportSlidePNG() {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const link = document.createElement("a");
+    link.download = `ostaz-slide-${activeIdx + 1}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+    setStatusMsg({ text: `تم تحميل الشريحة ${activeIdx + 1} كصورة PNG فائقة الدقة!` });
+    setTimeout(() => setStatusMsg(null), 2500);
+  }
+
+  // Day 6: Real 1080p Video Export with Synced Teacher Voiceover & Zero Music
+  async function exportLessonVideo() {
+    const canvas = canvasRef.current;
+    if (!canvas || slides.length === 0) return;
+
+    setIsPlaying(false);
+    setDrawTool("off");
+    setExporting(true);
+    exportCancelRef.current = false;
+    setStatusMsg(null);
+
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      const exportAudioCtx = new Ctx();
+      const audioDest = exportAudioCtx.createMediaStreamDestination();
+
+      const videoStream = canvas.captureStream(30);
+      const combined = new MediaStream([
+        ...videoStream.getVideoTracks(),
+        ...audioDest.stream.getAudioTracks(),
+      ]);
+
+      const mimeCandidates = [
+        "video/mp4;codecs=avc1,mp4a.40.2",
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ];
+      const chosenMime =
+        mimeCandidates.find(
+          (m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)
+        ) || "";
+
+      const recorder = chosenMime
+        ? new MediaRecorder(combined, { mimeType: chosenMime, videoBitsPerSecond: 4_500_000 })
+        : new MediaRecorder(combined);
+
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const stopPromise = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+
+      recorder.start(250);
+
+      for (let i = 0; i < slides.length; i++) {
+        if (exportCancelRef.current) break;
+        const sl = slides[i];
+        setActiveIdx(i);
+        const durMs = Math.max(2, Number(sl.duration) || 6) * 1000;
+
+        // Decode & schedule teacher voiceover for this slide if recorded
+        let voiceSource: AudioBufferSourceNode | null = null;
+        const vUrl = voiceMap[sl.id];
+        if (vUrl) {
+          try {
+            const arr = await (await fetch(vUrl)).arrayBuffer();
+            const decoded = await exportAudioCtx.decodeAudioData(arr);
+            voiceSource = exportAudioCtx.createBufferSource();
+            voiceSource.buffer = decoded;
+            voiceSource.connect(audioDest);
+            voiceSource.start();
+          } catch {
+            // Continue silently if audio decode fails
+          }
+        }
+
+        const start = performance.now();
+        let lastTick = 0;
+        await new Promise<void>((resolveSlide) => {
+          const frame = (now: number) => {
+            if (exportCancelRef.current) {
+              resolveSlide();
+              return;
+            }
+            const elapsed = now - start;
+            const p = Math.min(1, elapsed / durMs);
+            setSlideProgress(p);
+            const overall = Math.round(((i + p) / slides.length) * 100);
+            setExportStatus(`جاري تصدير الفيديو... شريحة ${i + 1}/${slides.length} (${overall}%)`);
+
+            if (sfxEnabled && !vUrl && pointerMode === "hand" && p < 0.85 && now - lastTick > 140) {
+              lastTick = now;
+              playMarkerTick(exportAudioCtx, surface === "chalkboard", audioDest);
+            }
+
+            if (elapsed >= durMs) {
+              resolveSlide();
+              return;
+            }
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+
+        if (voiceSource) {
+          try {
+            voiceSource.stop();
+          } catch {
+            // already ended
+          }
+        }
+      }
+
+      recorder.stop();
+      await stopPromise;
+      await exportAudioCtx.close();
+
+      if (!exportCancelRef.current && chunks.length > 0) {
+        const isMp4 = (recorder.mimeType || chosenMime).includes("mp4");
+        const blob = new Blob(chunks, {
+          type: recorder.mimeType || (isMp4 ? "video/mp4" : "video/webm"),
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ostaz-motion-lesson.${isMp4 ? "mp4" : "webm"}`;
+        a.click();
+        setStatusMsg({
+          text: `تم تصدير وتحميل فيديو الدرس بنجاح (${isMp4 ? "MP4" : "WebM"} 1080p)!`,
+        });
+      }
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: err instanceof Error ? `تعذر التصدير: ${err.message}` : "تعذر تصدير الفيديو حالياً.",
+        isError: true,
+      });
+    } finally {
+      setExporting(false);
+      setExportStatus("");
+      setSlideProgress(1);
+    }
+  }
+
+  // Day 6: Publish & Share Student Portal Link
+  async function handleShareStudentLink() {
+    await patchLessonSettings({ is_published: true });
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://ostaz-motion-app.vercel.app";
+    const fullUrl = `${origin}/s/${shareCode}`;
+    setShareUrl(fullUrl);
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(fullUrl);
+      }
+    } catch {
+      // Ignore clipboard denial
+    }
+    setStatusMsg({
+      text: "تم نشر الدرس للطلاب ونسخ الرابط التفاعلي!",
+    });
   }
 
   async function saveCurrentSlide() {
@@ -388,18 +572,10 @@ export default function StudioPage() {
   }
 
   const active = slides[activeIdx];
-  const bullets = Array.isArray(active?.content?.bullets)
-    ? (active.content.bullets as string[])
-    : [];
-  const leftItems = Array.isArray(active?.content?.leftItems)
-    ? (active.content.leftItems as string[])
-    : [];
-  const rightItems = Array.isArray(active?.content?.rightItems)
-    ? (active.content.rightItems as string[])
-    : [];
-  const steps = Array.isArray(active?.content?.steps)
-    ? (active.content.steps as string[])
-    : [];
+  const bullets = Array.isArray(active?.content?.bullets) ? (active.content.bullets as string[]) : [];
+  const leftItems = Array.isArray(active?.content?.leftItems) ? (active.content.leftItems as string[]) : [];
+  const rightItems = Array.isArray(active?.content?.rightItems) ? (active.content.rightItems as string[]) : [];
+  const steps = Array.isArray(active?.content?.steps) ? (active.content.steps as string[]) : [];
   const quizOpts = Array.isArray(active?.content?.quizOpts)
     ? (active.content.quizOpts as string[])
     : ["الاختيار الأول", "الاختيار الثاني", "الاختيار الثالث"];
@@ -433,28 +609,24 @@ export default function StudioPage() {
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => {
-                if (isPlaying) {
-                  setIsPlaying(false);
-                } else {
+                if (isPlaying) setIsPlaying(false);
+                else {
                   setDrawTool("off");
                   setSlideProgress(0);
                   setIsPlaying(true);
                 }
               }}
-              className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1 ${
+              disabled={exporting}
+              className={`px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1 disabled:opacity-50 ${
                 isPlaying ? "bg-rose-500 text-white" : "bg-indigo-500 text-white"
               }`}
             >
-              {isPlaying ? (
-                <Square className="w-3.5 h-3.5" />
-              ) : (
-                <Play className="w-3.5 h-3.5" />
-              )}
-              {isPlaying ? "إيقاف" : "رسم وتشغيل"}
+              {isPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {isPlaying ? "إيقاف" : "تشغيل"}
             </button>
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={aiLoading}
+              disabled={aiLoading || exporting}
               className="p-2 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 disabled:opacity-50"
               title="صوّر صفحة كتاب وحولها لشرائح"
             >
@@ -462,19 +634,15 @@ export default function StudioPage() {
             </button>
             <button
               onClick={() => runAIGenerate()}
-              disabled={aiLoading}
+              disabled={aiLoading || exporting}
               className="px-2.5 py-2 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1 disabled:opacity-50"
             >
-              {aiLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" />
-              )}
+              {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
               AI
             </button>
             <button
               onClick={saveCurrentSlide}
-              disabled={saving}
+              disabled={saving || exporting}
               className="px-2.5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs flex items-center gap-1 disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" /> حفظ
@@ -496,10 +664,65 @@ export default function StudioPage() {
           </div>
         )}
 
+        {/* Day 6: Export & Student Share Action Bar */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            onClick={exporting ? () => { exportCancelRef.current = true; } : exportLessonVideo}
+            className={`py-2.5 px-2 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 border shadow ${
+              exporting
+                ? "bg-rose-500/20 border-rose-500 text-rose-200 animate-pulse"
+                : "bg-gradient-to-l from-amber-500 to-orange-500 border-amber-400 text-slate-950"
+            }`}
+          >
+            <Film className="w-4 h-4 shrink-0" />
+            <span>{exporting ? "إلغاء التصدير" : "تصدير فيديو"}</span>
+          </button>
+
+          <button
+            onClick={exportSlidePNG}
+            disabled={exporting}
+            className="py-2.5 px-2 rounded-2xl bg-[#111a2e] border border-[#2a3f66] text-sky-300 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <ImageDown className="w-4 h-4 shrink-0" />
+            <span>صورة PNG</span>
+          </button>
+
+          <button
+            onClick={handleShareStudentLink}
+            disabled={exporting}
+            className="py-2.5 px-2 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Share2 className="w-4 h-4 shrink-0" />
+            <span>رابط الطلاب</span>
+          </button>
+        </div>
+
+        {exporting && exportStatus && (
+          <div className="rounded-xl bg-amber-500/15 border border-amber-400/50 px-4 py-2.5 text-xs font-black text-amber-200 text-center">
+            🎬 {exportStatus}
+          </div>
+        )}
+
+        {shareUrl && (
+          <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/40 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <span className="truncate text-emerald-200 font-bold" dir="ltr">
+              {shareUrl}
+            </span>
+            <Link
+              href={`/s/${shareCode}`}
+              target="_blank"
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black shrink-0"
+            >
+              فتح كطالب
+            </Link>
+          </div>
+        )}
+
         {/* 1080p Whiteboard Canvas Stage */}
         {active && (
           <div className="flex flex-col gap-2">
             <WhiteboardCanvas
+              externalCanvasRef={canvasRef}
               slide={active}
               slideIndex={activeIdx}
               totalSlides={slides.length}
@@ -514,7 +737,7 @@ export default function StudioPage() {
               onAddAnnotation={handleAddAnnotation}
             />
 
-            {/* Day 5: Freehand Pen & Highlighter Toolbar */}
+            {/* Freehand Pen & Highlighter Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2">
               <div className="flex items-center gap-1.5">
                 <button
@@ -572,14 +795,12 @@ export default function StudioPage() {
                     <button
                       onClick={undoAnnotation}
                       className="p-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300"
-                      title="تراجع خطوة"
                     >
                       <Undo2 className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={clearAnnotations}
                       className="p-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300"
-                      title="مسح كل الشخبطة"
                     >
                       <Eraser className="w-3.5 h-3.5" />
                     </button>
@@ -592,13 +813,8 @@ export default function StudioPage() {
                       ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
                       : "bg-[#0b1120] border-[#2a3f66] text-slate-500"
                   }`}
-                  title="صوت القلم / الطباشير (بدون موسيقى)"
                 >
-                  {sfxEnabled ? (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  )}
+                  {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
@@ -621,7 +837,7 @@ export default function StudioPage() {
               />
             </div>
 
-            {/* Day 5: Per-Slide Voiceover Recorder & Live Teleprompter */}
+            {/* Per-Slide Voiceover Recorder */}
             <VoiceRecorderBar
               slideId={active.id}
               speakerNotes={active.speaker_notes || ""}
@@ -632,6 +848,7 @@ export default function StudioPage() {
                 setStatusMsg({
                   text: `تم تسجيل صوتك (${durSec} ثانية) ومزامنة مدة الشريحة تلقائياً!`,
                 });
+                setTimeout(() => setStatusMsg(null), 2600);
               }}
               onDeleteAudio={(sid) => {
                 setVoiceMap((prev) => {
@@ -674,9 +891,7 @@ export default function StudioPage() {
                     patchLessonSettings({ aspect: a });
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                    aspect === a
-                      ? "bg-sky-500 text-slate-950"
-                      : "text-slate-400"
+                    aspect === a ? "bg-sky-500 text-slate-950" : "text-slate-400"
                   }`}
                 >
                   {a === "16:9" ? "16:9 يوتيوب" : "9:16 ريلز"}
@@ -701,9 +916,7 @@ export default function StudioPage() {
                     patchLessonSettings({ pointer_mode: m });
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-bold ${
-                    pointerMode === m
-                      ? "bg-amber-500 text-slate-950"
-                      : "text-slate-400"
+                    pointerMode === m ? "bg-amber-500 text-slate-950" : "text-slate-400"
                   }`}
                 >
                   {label}
@@ -726,9 +939,7 @@ export default function StudioPage() {
                     patchLessonSettings({ transition_mode: t });
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-bold ${
-                    transitionMode === t
-                      ? "bg-indigo-500 text-white"
-                      : "text-slate-400"
+                    transitionMode === t ? "bg-indigo-500 text-white" : "text-slate-400"
                   }`}
                 >
                   {label}
@@ -740,9 +951,7 @@ export default function StudioPage() {
               <button
                 onClick={() => setDialect("egyptian")}
                 className={`px-2 py-1 rounded-lg text-[11px] font-bold ${
-                  dialect === "egyptian"
-                    ? "bg-sky-500 text-slate-950"
-                    : "text-slate-400"
+                  dialect === "egyptian" ? "bg-sky-500 text-slate-950" : "text-slate-400"
                 }`}
               >
                 مصري
@@ -750,9 +959,7 @@ export default function StudioPage() {
               <button
                 onClick={() => setDialect("msa")}
                 className={`px-2 py-1 rounded-lg text-[11px] font-bold ${
-                  dialect === "msa"
-                    ? "bg-sky-500 text-slate-950"
-                    : "text-slate-400"
+                  dialect === "msa" ? "bg-sky-500 text-slate-950" : "text-slate-400"
                 }`}
               >
                 فصحى
