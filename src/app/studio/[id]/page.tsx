@@ -161,8 +161,6 @@ export default function StudioPage() {
   const [highlightSweep, setHighlightSweep] = useState(true);
   const [kenBurns, setKenBurns] = useState(true);
   const [showProgressBar, setShowProgressBar] = useState(true);
-  // Day 48: Subtle interactive micro-SFX (zero music)
-  const [sfxEnabled, setSfxEnabled] = useState(true);
   const [dialect, setDialect] = useState<"egyptian" | "msa">("egyptian");
   const [sfxEnabled, setSfxEnabled] = useState(true);
 
