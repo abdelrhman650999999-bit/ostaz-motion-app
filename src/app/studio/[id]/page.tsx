@@ -177,6 +177,14 @@ export default function StudioPage() {
   const [exportQuality, setExportQuality] = useState<"1080p" | "720p">("1080p");
   const [previewingIntro, setPreviewingIntro] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const dirtySlideIdsRef = useRef<Set<string>>(new Set());
+
+  // Track which slides have unsaved edits so tapping "حفظ" once saves ALL modified slides
+  useEffect(() => {
+    if (hasUnsavedChanges && slides[activeIdx]?.id) {
+      dirtySlideIdsRef.current.add(slides[activeIdx].id);
+    }
+  }, [hasUnsavedChanges, activeIdx, slides]);
   // Day 31: Multi-Client Brand Profiles
   const [brandProfiles, setBrandProfiles] = useState<BrandProfilePreset[]>([]);
   const [newBrandInput, setNewBrandInput] = useState("");
@@ -739,27 +747,44 @@ export default function StudioPage() {
   }
 
   async function saveCurrentSlide() {
-    const sl = slides[activeIdx];
-    if (!sl) return;
+    const activeSl = slides[activeIdx];
+    if (!activeSl) return;
+    const idsToSave = new Set<string>(dirtySlideIdsRef.current);
+    idsToSave.add(activeSl.id);
+    const targets = slides.filter((s) => idsToSave.has(s.id));
+    if (targets.length === 0) return;
+
     setSaving(true);
-    const { error } = await supabase
-      .from("slides")
-      .update({
-        layout: sl.layout,
-        title: sl.title,
-        subtitle: sl.subtitle,
-        speaker_notes: sl.speaker_notes,
-        duration: sl.duration,
-        content: sl.content,
-      })
-      .eq("id", sl.id);
+    const results = await Promise.all(
+      targets.map((sl) =>
+        supabase
+          .from("slides")
+          .update({
+            layout: sl.layout,
+            title: sl.title,
+            subtitle: sl.subtitle,
+            speaker_notes: sl.speaker_notes,
+            duration: sl.duration,
+            content: sl.content,
+          })
+          .eq("id", sl.id)
+      )
+    );
     setSaving(false);
-    if (error) {
-      setStatusMsg({ text: error.message, isError: true });
+
+    const firstErr = results.find((r) => r.error)?.error;
+    if (firstErr) {
+      setStatusMsg({ text: firstErr.message, isError: true });
     } else {
+      dirtySlideIdsRef.current.clear();
       setHasUnsavedChanges(false);
-      setStatusMsg({ text: "تم حفظ الشريحة والرسومات على السحابة بنجاح!" });
-      setTimeout(() => setStatusMsg(null), 2200);
+      setStatusMsg({
+        text:
+          targets.length > 1
+            ? `تم حفظ ${targets.length} شرائح معدّلة على السحابة بنجاح!`
+            : "تم حفظ الشريحة والرسومات على السحابة بنجاح!",
+      });
+      setTimeout(() => setStatusMsg(null), 2400);
     }
   }
 
