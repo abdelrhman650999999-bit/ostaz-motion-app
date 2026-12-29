@@ -1229,6 +1229,161 @@ export default function WhiteboardCanvas({
           });
         }
         ctx.restore();
+      } else if (slide.layout === "table") {
+        // Day 47: Smart Animated Comparison Table (draws row-by-row)
+        const rawRows = Array.isArray(slide.content?.tableRows)
+          ? (slide.content.tableRows as string[][])
+          : [];
+        const rows =
+          rawRows.length > 0
+            ? rawRows
+            : [
+                ["وجه المقارنة", "أمريكا الشمالية", "أمريكا الجنوبية"],
+                ["الجبال", "روكي والأبالاش", "الأنديز"],
+                ["السهول الفيضية", "المسيسيبي", "الأمازون ولابلاتا"],
+                ["الهضاب", "لبرادور والمكسيك", "البرازيل وبتاجونيا"],
+              ];
+        const colCount = Math.max(2, Math.max(...rows.map((r) => r.length)));
+        const rowCount = Math.min(6, rows.length);
+        const tblTop = bodyTop + 26;
+        const tblH = aspect === "9:16" ? 640 : 450;
+        const rowH = Math.floor(tblH / rowCount);
+        const colW = contentW / colCount;
+
+        ctx.save();
+        roundRect(ctx, padX, tblTop, contentW, rowH * rowCount, 24);
+        ctx.fillStyle = pal.cardBg;
+        ctx.fill();
+        ctx.strokeStyle = pal.cardBorder;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.clip();
+
+        rows.slice(0, rowCount).forEach((row, rIdx) => {
+          const rp = easeOutCubic(clamp01((p - 0.16 - rIdx * 0.12) / 0.24));
+          if (rp <= 0) return;
+          const ry = tblTop + rIdx * rowH;
+          ctx.save();
+          ctx.globalAlpha = rp;
+
+          if (rIdx === 0) {
+            ctx.fillStyle = pal.accent;
+            ctx.fillRect(padX, ry, contentW, rowH);
+          } else if (rIdx % 2 === 0) {
+            ctx.fillStyle = pal.isDark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.04)";
+            ctx.fillRect(padX, ry, contentW, rowH);
+          }
+
+          if (rIdx > 0) {
+            ctx.strokeStyle = pal.cardBorder;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(padX, ry);
+            ctx.lineTo(padX + contentW, ry);
+            ctx.stroke();
+          }
+
+          for (let cIdx = 0; cIdx < colCount; cIdx++) {
+            const cellText = formatScientificText(String(row[cIdx] || ""));
+            // RTL column order: cIdx=0 on the right
+            const cx = W - padX - colW * cIdx - colW / 2;
+            if (cIdx > 0) {
+              const divX = W - padX - colW * cIdx;
+              ctx.strokeStyle = rIdx === 0 ? "rgba(255,255,255,0.35)" : pal.cardBorder;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(divX, ry);
+              ctx.lineTo(divX, ry + rowH);
+              ctx.stroke();
+            }
+            ctx.fillStyle = rIdx === 0 ? "#0b1120" : pal.ink;
+            ctx.font = `${rIdx === 0 ? 900 : 700} ${aspect === "9:16" ? 26 : 30}px ${fontFamily}`;
+            ctx.textAlign = "center";
+            ctx.direction = "rtl";
+            ctx.fillText(cellText, cx, ry + rowH / 2 + 10, colW - 22);
+          }
+          ctx.restore();
+        });
+        ctx.restore();
+      } else if (slide.layout === "endscreen") {
+        // Day 49: YouTube End Screen Layout (2 Video Slots + Subscribe CTA)
+        const cardGap = 40;
+        const boxW = aspect === "9:16" ? contentW * 0.9 : (contentW - cardGap) / 2;
+        const boxH = aspect === "9:16" ? 250 : 285;
+        const ep = easeOutCubic(clamp01((p - 0.14) / 0.35));
+
+        const slots = [
+          {
+            label: String(slide.content?.nextLabel || "الفيديو التالي الموصى به ▶"),
+            sub: "اضغط للمشاهدة ومتابعة السلسلة",
+            color: pal.accent,
+          },
+          {
+            label: String(slide.content?.playlistLabel || "قائمة تشغيل الوحدة الكاملة 📚"),
+            sub: "كل دروس المنهج بالترتيب",
+            color: pal.accent2,
+          },
+        ];
+
+        slots.forEach((slot, i) => {
+          const sx =
+            aspect === "9:16"
+              ? (W - boxW) / 2
+              : i === 0
+              ? W - padX - boxW
+              : padX;
+          const sy =
+            aspect === "9:16"
+              ? bodyTop + 10 + i * (boxH + 34)
+              : bodyTop + 20;
+
+          ctx.save();
+          ctx.globalAlpha = ep;
+          roundRect(ctx, sx, sy, boxW, boxH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.setLineDash([14, 10]);
+          ctx.strokeStyle = slot.color;
+          ctx.lineWidth = 5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = slot.color;
+          ctx.font = `900 ${aspect === "9:16" ? 30 : 32}px ${fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.direction = "rtl";
+          ctx.fillText(slot.label, sx + boxW / 2, sy + boxH * 0.45, boxW - 40);
+
+          ctx.fillStyle = pal.subInk;
+          ctx.font = `700 ${aspect === "9:16" ? 24 : 25}px ${fontFamily}`;
+          ctx.fillText(slot.sub, sx + boxW / 2, sy + boxH * 0.68, boxW - 40);
+          ctx.restore();
+        });
+
+        // Subscribe Pill CTA
+        const subP = easeOutCubic(clamp01((p - 0.42) / 0.3));
+        if (subP > 0) {
+          const pillW = Math.min(contentW * 0.78, 680);
+          const pillH = 88;
+          const px = (W - pillW) / 2;
+          const py = aspect === "9:16" ? bodyTop + 610 : bodyTop + 345;
+          ctx.save();
+          ctx.globalAlpha = subP;
+          roundRect(ctx, px, py, pillW, pillH, 44);
+          ctx.fillStyle = "#ef4444";
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `900 ${aspect === "9:16" ? 30 : 34}px ${fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.direction = "rtl";
+          ctx.fillText(
+            `اشترك في قناة ${brandName || "أستاذ موشن"} + اختبر نفسك بالرابط!`,
+            W / 2,
+            py + 56,
+            pillW - 40
+          );
+          ctx.restore();
+        }
       } else if (slide.layout === "stats") {
         const stats = Array.isArray(slide.content?.stats)
           ? (slide.content.stats as Array<{ value: string; label: string }>)
@@ -1345,6 +1500,50 @@ export default function WhiteboardCanvas({
         ctx.drawImage(customImg, dx, dy, kw, kh);
         ctx.restore();
       }
+    }
+
+    // Day 46: Animated Educational Rubber Stamp Badge
+    const stampKey = String(slide.content?.stamp || "none");
+    const STAMP_MAP: Record<string, { text: string; color: string }> = {
+      exam: { text: "سؤال امتحان!", color: "#ef4444" },
+      important: { text: "مهم جداً ★", color: "#f59e0b" },
+      warning: { text: "انتبه!", color: "#f97316" },
+      golden: { text: "الخلاصة الذهبية", color: "#10b981" },
+      tip: { text: "معلومة سريعة", color: "#0ea5e9" },
+    };
+    const stampInfo = STAMP_MAP[stampKey];
+    if (stampInfo && p >= 0.30) {
+      const st = clamp01((p - 0.30) / 0.18);
+      const ease = 1 - Math.pow(1 - st, 3);
+      const slamScale = 2.0 - 1.0 * ease;
+      const sx = aspect === "9:16" ? 210 : 250;
+      const sy = aspect === "9:16" ? 185 : 175;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(-0.16);
+      ctx.scale(slamScale, slamScale);
+      ctx.globalAlpha = Math.min(0.95, st * 1.4);
+
+      const bw = 260;
+      const bh = 74;
+      roundRect(ctx, -bw / 2, -bh / 2, bw, bh, 14);
+      ctx.fillStyle = pal.isDark ? "rgba(11,17,32,0.72)" : "rgba(255,255,255,0.88)";
+      ctx.fill();
+      ctx.strokeStyle = stampInfo.color;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      roundRect(ctx, -bw / 2 + 8, -bh / 2 + 8, bw - 16, bh - 16, 10);
+      ctx.strokeStyle = stampInfo.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = stampInfo.color;
+      ctx.font = `900 32px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.direction = "rtl";
+      ctx.fillText(stampInfo.text, 0, 12);
+      ctx.restore();
     }
 
     const savedAnnotations = Array.isArray(slide.content?.annotations)

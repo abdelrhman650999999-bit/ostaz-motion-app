@@ -29,6 +29,7 @@ import {
   saveBrandProfile,
 } from "@/lib/brandProfiles";
 import { renderThumbnailPNG } from "@/lib/thumbnailExport";
+import { playStampSfx, playWhooshSfx } from "@/lib/studioSfx";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import { ICON_CATALOG } from "@/lib/strokeIcons";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
@@ -89,6 +90,8 @@ const LAYOUT_LABELS: Record<string, string> = {
   mindmap: "خريطة ذهنية",
   bilingual: "عربي + English",
   chart: "رسم بياني متحرك",
+  table: "جدول مقارنات ذكي",
+  endscreen: "شاشة نهاية يوتيوب",
   stats: "حقائق وأرقام",
   quiz: "سؤال تفاعلي",
 };
@@ -158,6 +161,8 @@ export default function StudioPage() {
   const [highlightSweep, setHighlightSweep] = useState(true);
   const [kenBurns, setKenBurns] = useState(true);
   const [showProgressBar, setShowProgressBar] = useState(true);
+  // Day 48: Subtle interactive micro-SFX (zero music)
+  const [sfxEnabled, setSfxEnabled] = useState(true);
   const [dialect, setDialect] = useState<"egyptian" | "msa">("egyptian");
   const [sfxEnabled, setSfxEnabled] = useState(true);
 
@@ -1891,7 +1896,7 @@ ${seoPack.hashtags.join(" ")}`}
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 bg-[#0b1120] p-1 rounded-xl border border-[#2a3f66]">
+            <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#0b1120] p-1 rounded-xl border border-[#2a3f66] w-full sm:w-auto">
               {(
                 [
                   ["zoom", "🔍 زووم"],
@@ -1907,8 +1912,9 @@ ${seoPack.hashtags.join(" ")}`}
                   onClick={() => {
                     setTransitionMode(t);
                     patchLessonSettings({ transition_mode: t });
+                    if (sfxEnabled) playWhooshSfx();
                   }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold ${
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-bold text-center ${
                     transitionMode === t ? "bg-indigo-500 text-white" : "text-slate-400"
                   }`}
                 >
@@ -2090,6 +2096,21 @@ ${seoPack.hashtags.join(" ")}`}
                   }`}
                 >
                   {showProgressBar ? "📊 شريط تقدم الحلقة: مفعّل ✓" : "شريط تقدم الحلقة: مغلق"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !sfxEnabled;
+                    setSfxEnabled(next);
+                    if (next) playWhooshSfx();
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                    sfxEnabled
+                      ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  {sfxEnabled ? "🔊 مؤثرات صوتية ناعمة: مفعّلة ✓" : "مؤثرات صوتية: مغلقة"}
                 </button>
               </div>
               <div className="pt-2 border-t border-[#1e2d4a] flex flex-col gap-2">
@@ -2537,6 +2558,90 @@ ${seoPack.hashtags.join(" ")}`}
                   }
                   placeholder={"الجبال\nالهضاب\nالسهول الفيضية\nالسهول الساحلية"}
                   className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] p-3 text-sm text-white"
+                />
+              </div>
+            )}
+
+            {/* Day 46: Animated Educational Stamp Badge Picker */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#0b1120]/70 border border-[#1e2d4a] rounded-2xl p-2.5">
+              <span className="text-[11px] font-black text-amber-300 ml-1">🔖 ختم تعليمي:</span>
+              {(
+                [
+                  ["none", "بدون"],
+                  ["exam", "سؤال امتحان!"],
+                  ["important", "مهم جداً ★"],
+                  ["warning", "انتبه!"],
+                  ["golden", "الخلاصة الذهبية"],
+                  ["tip", "معلومة سريعة"],
+                ] as const
+              ).map(([sk, slbl]) => {
+                const cur = String(active.content?.stamp || "none");
+                return (
+                  <button
+                    key={sk}
+                    type="button"
+                    onClick={() => {
+                      updateContent({ stamp: sk });
+                      if (sk !== "none" && sfxEnabled) playStampSfx();
+                    }}
+                    className={`px-2 py-1 rounded-xl text-[10px] font-extrabold border ${
+                      cur === sk
+                        ? "bg-rose-500 text-white border-rose-400"
+                        : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+                    }`}
+                  >
+                    {slbl}
+                  </button>
+                );
+              })}
+            </div>
+
+            {active.layout === "table" && (
+              <label className="flex flex-col gap-1 text-xs font-bold text-slate-300">
+                صفوف الجدول (سطر لكل صف، وافصل بين الأعمدة بعلامة |):
+                <textarea
+                  rows={5}
+                  defaultValue={(
+                    (Array.isArray(active.content?.tableRows) && active.content.tableRows.length > 0
+                      ? (active.content.tableRows as string[][])
+                      : [
+                          ["وجه المقارنة", "أمريكا الشمالية", "أمريكا الجنوبية"],
+                          ["الجبال", "روكي والأبالاش", "الأنديز"],
+                          ["السهول الفيضية", "المسيسيبي", "الأمازون ولابلاتا"],
+                          ["الهضاب", "لبرادور والمكسيك", "البرازيل وبتاجونيا"],
+                        ])
+                  )
+                    .map((r) => r.join(" | "))
+                    .join("\n")}
+                  onChange={(e) => {
+                    const parsed = e.target.value
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean)
+                      .slice(0, 6)
+                      .map((line) => line.split("|").map((c) => c.trim()));
+                    updateContent({ tableRows: parsed });
+                  }}
+                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] p-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </label>
+            )}
+
+            {active.layout === "endscreen" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={String(active.content?.nextLabel || "")}
+                  onChange={(e) => updateContent({ nextLabel: e.target.value })}
+                  placeholder="نص مربع الفيديو التالي..."
+                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={String(active.content?.playlistLabel || "")}
+                  onChange={(e) => updateContent({ playlistLabel: e.target.value })}
+                  placeholder="نص مربع قائمة التشغيل..."
+                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white"
                 />
               </div>
             )}
