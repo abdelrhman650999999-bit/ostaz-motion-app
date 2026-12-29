@@ -36,6 +36,7 @@ export default function PrintableHandoutPage() {
   const [inkSaver, setInkSaver] = useState(false);
   const [fontScale, setFontScale] = useState<"sm" | "md" | "lg">("md");
   const [showStudentBox, setShowStudentBox] = useState(true);
+  const [copiedKey, setCopiedKey] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -90,6 +91,56 @@ export default function PrintableHandoutPage() {
         <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
       </div>
     );
+  }
+
+  const renderedSlides: CanvasSlide[] = (() => {
+    if (examVersion === "handout") return slides;
+    const seed = examVersion === "A" ? 1 : examVersion === "B" ? 7 : 13;
+    const quizzes = slides.filter((s) => s.layout === "quiz");
+    const ordered = [...quizzes].sort((a, b) => {
+      const ha = (a.order_index * 31 + seed * 17) % 97;
+      const hb = (b.order_index * 31 + seed * 17) % 97;
+      return ha - hb;
+    });
+    return ordered.map((q, qIdx) => {
+      const c = (q.content || {}) as Record<string, unknown>;
+      const origOpts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
+      const origCorrect = typeof c.quizCorrect === "number" ? c.quizCorrect : 0;
+      if (origOpts.length < 2) return q;
+      const shift = (seed + qIdx) % origOpts.length;
+      const rotated = origOpts.map((_, i) => origOpts[(i + shift) % origOpts.length]);
+      const newCorrect = (origCorrect - shift + origOpts.length) % origOpts.length;
+      return {
+        ...q,
+        content: { ...c, quizOpts: rotated, quizCorrect: newCorrect },
+      };
+    });
+  })();
+
+  const optLetters = ["أ", "ب", "ج", "د"];
+  const answerKeyItems = renderedSlides
+    .filter((s) => s.layout === "quiz")
+    .map((q, i) => {
+      const c = (q.content || {}) as Record<string, unknown>;
+      const opts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
+      const correctIdx = Number(c.quizCorrect ?? 0);
+      return {
+        num: i + 1,
+        letter: optLetters[correctIdx] || String(correctIdx + 1),
+        answer: formatScientificText(String(opts[correctIdx] || "")),
+      };
+    });
+
+  function copyAnswerKeyText() {
+    if (answerKeyItems.length === 0) return;
+    const header =
+      examVersion === "handout"
+        ? `مفتاح إجابات: ${lesson?.title || ""}`
+        : `مفتاح إجابات (${lesson?.title || ""}) — نموذج ${examVersion}`;
+    const body = answerKeyItems.map((it) => `${it.num}) (${it.letter}) ${it.answer}`).join("\n");
+    navigator.clipboard?.writeText(`${header}\n${body}`);
+    setCopiedKey(true);
+    setTimeout(() => setCopiedKey(false), 2000);
   }
 
   return (
@@ -243,14 +294,6 @@ export default function PrintableHandoutPage() {
             : "text-sm"
         }`}
       >
-        {showStudentBox && (
-          <div className="grid grid-cols-3 gap-3 border border-slate-900 rounded-xl px-4 py-2.5 mb-4 text-xs font-bold text-slate-900">
-            <div>الاسم: ....................................</div>
-            <div>المجموعة / الفصل: ....................</div>
-            <div>الدرجة: ........ / ........</div>
-          </div>
-        )}
-
         <div className="border-2 border-slate-900 rounded-2xl p-5 mb-6 bg-slate-50 print:bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-slate-600 mb-2">
             <span>{brandName}</span>
@@ -263,10 +306,13 @@ export default function PrintableHandoutPage() {
               ? lesson?.title
               : `اختبار (${lesson?.title || ""}) — نموذج ${examVersion}`}
           </h2>
-          <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-slate-300 text-xs font-bold text-slate-700">
-            <div>اسم الطالب: ....................................................</div>
-            <div>التاريخ / المجموعة: .........................................</div>
-          </div>
+          {showStudentBox && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4 pt-3 border-t border-slate-300 text-xs font-bold text-slate-800">
+              <div>الاسم: ....................................</div>
+              <div>المجموعة / الفصل: ....................</div>
+              <div>الدرجة: ........ / ........</div>
+            </div>
+          )}
 
           {showQr && lesson?.share_code && (
             <div className="mt-4 pt-3 border-t border-slate-300 flex items-center justify-between gap-4">
@@ -290,29 +336,7 @@ export default function PrintableHandoutPage() {
         </div>
 
         <div className="flex flex-col gap-5">
-          {(() => {
-            if (examVersion === "handout") return slides;
-            const seed = examVersion === "A" ? 1 : examVersion === "B" ? 7 : 13;
-            const quizzes = slides.filter((s) => s.layout === "quiz");
-            const ordered = [...quizzes].sort((a, b) => {
-              const ha = (a.order_index * 31 + seed * 17) % 97;
-              const hb = (b.order_index * 31 + seed * 17) % 97;
-              return ha - hb;
-            });
-            return ordered.map((q, qIdx) => {
-              const c = (q.content || {}) as Record<string, unknown>;
-              const origOpts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
-              const origCorrect = typeof c.quizCorrect === "number" ? c.quizCorrect : 0;
-              if (origOpts.length < 2) return q;
-              const shift = (seed + qIdx) % origOpts.length;
-              const rotated = origOpts.map((_, i) => origOpts[(i + shift) % origOpts.length]);
-              const newCorrect = (origCorrect - shift + origOpts.length) % origOpts.length;
-              return {
-                ...q,
-                content: { ...c, quizOpts: rotated, quizCorrect: newCorrect },
-              };
-            });
-          })().map((sl, idx) => {
+          {renderedSlides.map((sl, idx) => {
             const c = sl.content || {};
             const bullets = Array.isArray(c.bullets) ? (c.bullets as string[]) : [];
             const leftItems = Array.isArray(c.leftItems) ? (c.leftItems as string[]) : [];
@@ -590,13 +614,33 @@ export default function PrintableHandoutPage() {
           })}
         </div>
 
-        {examVersion !== "handout" && showAnswers && (
-          <div className="mt-6 p-4 rounded-xl border-2 border-emerald-700 bg-emerald-50">
-            <div className="text-xs font-black text-emerald-900 mb-2">
-              ✅ نموذج الإجابة السريع للمدرس (نموذج {examVersion}):
+        {showAnswers && answerKeyItems.length > 0 && (
+          <div className="mt-6 p-4 rounded-xl border-2 border-emerald-700 bg-emerald-50 break-inside-avoid">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="text-xs font-black text-emerald-900">
+                ✅ مفتاح التصحيح السريع للمدرس{" "}
+                {examVersion !== "handout" ? `(نموذج ${examVersion})` : ""}
+              </div>
+              <button
+                type="button"
+                onClick={copyAnswerKeyText}
+                className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-black print:hidden"
+              >
+                {copiedKey ? "تم النسخ ✓" : "نسخ مفتاح الإجابة"}
+              </button>
             </div>
-            <div className="text-xs font-bold text-emerald-950">
-              تم تظليل الإجابات الصحيحة باللون الأخضر أعلاه — أطفئ زر «إجابات» قبل طباعة نسخة الطالب.
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {answerKeyItems.map((it) => (
+                <div
+                  key={it.num}
+                  className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-950 flex items-center gap-1.5"
+                >
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-black shrink-0">
+                    س{it.num} • {it.letter}
+                  </span>
+                  <span className="truncate">{it.answer}</span>
+                </div>
+              ))}
             </div>
           </div>
         )}

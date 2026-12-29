@@ -88,6 +88,25 @@ export async function exportLessonToPPTX(params: {
     const slide = pptx.addSlide();
     slide.background = { color: pal.bg };
 
+    // Pack AA (v94): Top broadcast progress track + proportional accent fill
+    const progressW = Math.max(0.4, ((idx + 1) / Math.max(1, slides.length)) * 13.33);
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0,
+      y: 0,
+      w: 13.33,
+      h: 0.08,
+      fill: { color: pal.cardBorder },
+      line: { color: pal.cardBorder, width: 0 },
+    });
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 13.33 - progressW,
+      y: 0,
+      w: progressW,
+      h: 0.08,
+      fill: { color: pal.accent },
+      line: { color: pal.accent, width: 0 },
+    });
+
     if (sl.speaker_notes?.trim()) {
       slide.addNotes(sl.speaker_notes.trim());
     }
@@ -132,6 +151,27 @@ export async function exportLessonToPPTX(params: {
         : "";
 
     if (sl.layout === "cover") {
+      const coverMeta = [subject, grade].filter(Boolean).join(" • ") || brandName || "أستاذ موشن PRO";
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 4.15,
+        y: 1.35,
+        w: 5.0,
+        h: 0.55,
+        fill: { color: pal.cardBg },
+        line: { color: pal.accent, width: 1.5 },
+      });
+      slide.addText(coverMeta, {
+        x: 4.25,
+        y: 1.4,
+        w: 4.8,
+        h: 0.45,
+        fontSize: 15,
+        bold: true,
+        color: pal.accent,
+        fontFace,
+        align: "center",
+        rtlMode: true,
+      });
       slide.addText(formatScientificText(sl.title || lessonTitle), {
         x: 0.8,
         y: 2.2,
@@ -682,22 +722,26 @@ export async function exportLessonToPPTX(params: {
           rtlMode: true,
         });
 
-        opts.slice(0, 3).forEach((opt, i) => {
+        const visibleOpts = opts.slice(0, 4);
+        const optStep = visibleOpts.length > 3 ? 0.88 : 1.05;
+        const optH = visibleOpts.length > 3 ? 0.74 : 0.85;
+        const optLetters = ["أ", "ب", "ج", "د"];
+        visibleOpts.forEach((opt, i) => {
           const isRight = i === correct;
           slide.addShape(pptx.ShapeType.roundRect, {
             x: bodyX,
-            y: 3.1 + i * 1.05,
+            y: 3.05 + i * optStep,
             w: bodyW,
-            h: 0.85,
+            h: optH,
             fill: { color: isRight ? "065F46" : pal.cardBg },
             line: { color: isRight ? "10B981" : pal.cardBorder, width: isRight ? 2 : 1 },
           });
-          slide.addText(`${isRight ? "✓ " : `${i + 1}) `}${formatScientificText(opt)}`, {
+          slide.addText(`${isRight ? "✓ " : `${optLetters[i] || i + 1}) `}${formatScientificText(opt)}`, {
             x: bodyX + 0.2,
-            y: 3.22 + i * 1.05,
+            y: 3.12 + i * optStep,
             w: bodyW - 0.4,
-            h: 0.6,
-            fontSize: 18,
+            h: optH - 0.14,
+            fontSize: visibleOpts.length > 3 ? 16 : 18,
             bold: true,
             color: isRight ? "FFFFFF" : pal.ink,
             fontFace,
@@ -719,6 +763,14 @@ export async function exportLessonToPPTX(params: {
       }
     }
 
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0.5,
+      y: 6.86,
+      w: 12.33,
+      h: 0.02,
+      fill: { color: pal.cardBorder },
+      line: { color: pal.cardBorder, width: 0 },
+    });
     slide.addText(brandName || "أستاذ موشن PRO", {
       x: 8.5,
       y: 6.95,
@@ -731,6 +783,20 @@ export async function exportLessonToPPTX(params: {
       align: "right",
       rtlMode: true,
     });
+    const footerMeta = [lessonTitle, grade].filter(Boolean).join(" • ");
+    if (footerMeta) {
+      slide.addText(footerMeta, {
+        x: 0.5,
+        y: 6.95,
+        w: 6.5,
+        h: 0.35,
+        fontSize: 10,
+        color: pal.sub,
+        fontFace,
+        align: "left",
+        rtlMode: true,
+      });
+    }
   });
 
   const safeName = (lessonTitle || "ostaz-lesson").replace(/[\\/:*?"<>|]/g, "").slice(0, 36);
