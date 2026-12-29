@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import WhiteboardCanvas, { CanvasSlide } from "@/components/WhiteboardCanvas";
+import WhiteboardCanvas, {
+  AnnotationStroke,
+  CanvasSlide,
+} from "@/components/WhiteboardCanvas";
+import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import {
   ArrowRight,
   Sparkles,
@@ -19,6 +23,10 @@ import {
   ChevronLeft,
   Volume2,
   VolumeX,
+  PenTool,
+  Highlighter,
+  Undo2,
+  Eraser,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -37,7 +45,8 @@ const SURFACES = [
   { id: "cinema", label: "باوربوينت داكن" },
 ];
 
-// Subtle procedural marker/chalk scribble SFX (strictly ZERO background music)
+const PEN_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#38bdf8"];
+
 function playMarkerTick(audioCtx: AudioContext, isChalk: boolean) {
   try {
     const dur = 0.045;
@@ -56,7 +65,7 @@ function playMarkerTick(audioCtx: AudioContext, isChalk: boolean) {
     filter.Q.value = isChalk ? 1.8 : 2.5;
 
     const gain = audioCtx.createGain();
-    gain.gain.value = 0.045;
+    gain.gain.value = 0.04;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -72,6 +81,7 @@ export default function StudioPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const activeAudioElRef = useRef<HTMLAudioElement | null>(null);
   const lessonId = String(params.id || "");
 
   const [lessonTitle, setLessonTitle] = useState("");
@@ -84,13 +94,18 @@ export default function StudioPage() {
   const [dialect, setDialect] = useState<"egyptian" | "msa">("egyptian");
   const [sfxEnabled, setSfxEnabled] = useState(true);
 
+  // Day 5: Freehand annotation + per-slide voiceover map
+  const [drawTool, setDrawTool] = useState<"off" | "pen" | "highlighter">("off");
+  const [drawColor, setDrawColor] = useState("#ef4444");
+  const [voiceMap, setVoiceMap] = useState<Record<string, string>>({});
+
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [slideProgress, setSlideProgress] = useState(1); // 0..1
+  const [slideProgress, setSlideProgress] = useState(1);
   const [statusMsg, setStatusMsg] = useState<{
     text: string;
     isError?: boolean;
@@ -134,24 +149,41 @@ export default function StudioPage() {
     fetchLesson();
   }, [lessonId, router]);
 
-  // 60fps requestAnimationFrame playback loop
+  // 60fps playback + synced teacher voiceover per slide (zero music)
   useEffect(() => {
+    if (activeAudioElRef.current) {
+      activeAudioElRef.current.pause();
+      activeAudioElRef.current = null;
+    }
     if (!isPlaying || slides.length === 0) return;
+
     const current = slides[activeIdx];
     const durMs = Math.max(2, Number(current?.duration) || 6) * 1000;
     const startedAt = performance.now();
     let lastTick = 0;
     let rafId = 0;
 
+    // Play recorded teacher voiceover for this slide if present
+    const vUrl = current ? voiceMap[current.id] : undefined;
+    if (vUrl) {
+      const audio = new Audio(vUrl);
+      activeAudioElRef.current = audio;
+      audio.play().catch(() => {});
+    }
+
     const step = (now: number) => {
       const elapsed = now - startedAt;
       const p = Math.min(1, elapsed / durMs);
       setSlideProgress(p);
 
-      if (sfxEnabled && pointerMode === "hand" && p < 0.85 && now - lastTick > 130) {
+      // Marker SFX only when no voiceover or very subtle
+      if (sfxEnabled && !vUrl && pointerMode === "hand" && p < 0.85 && now - lastTick > 130) {
         lastTick = now;
         if (!audioCtxRef.current && typeof window !== "undefined") {
-          const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          const Ctx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext })
+              .webkitAudioContext;
           if (Ctx) audioCtxRef.current = new Ctx();
         }
         if (audioCtxRef.current) {
@@ -172,8 +204,14 @@ export default function StudioPage() {
     };
 
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, activeIdx, slides, sfxEnabled, pointerMode, surface]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (activeAudioElRef.current) {
+        activeAudioElRef.current.pause();
+        activeAudioElRef.current = null;
+      }
+    };
+  }, [isPlaying, activeIdx, slides, sfxEnabled, pointerMode, surface, voiceMap]);
 
   async function patchLessonSettings(patch: Record<string, string>) {
     await supabase.from("lessons").update(patch).eq("id", lessonId);
@@ -198,13 +236,14 @@ export default function StudioPage() {
     if (error) {
       setStatusMsg({ text: error.message, isError: true });
     } else {
-      setStatusMsg({ text: "تم حفظ الشريحة على السحابة بنجاح!" });
+      setStatusMsg({ text: "تم حفظ الشريحة والرسومات على السحابة بنجاح!" });
       setTimeout(() => setStatusMsg(null), 2200);
     }
   }
 
   async function runAIGenerate(imageBase64?: string, imageMimeType?: string) {
     setIsPlaying(false);
+    setDrawTool("off");
     setAiLoading(true);
     setStatusMsg(null);
     try {
@@ -321,6 +360,25 @@ export default function StudioPage() {
     });
   }
 
+  function handleAddAnnotation(stroke: AnnotationStroke) {
+    const prev = Array.isArray(slides[activeIdx]?.content?.annotations)
+      ? (slides[activeIdx].content.annotations as AnnotationStroke[])
+      : [];
+    updateContent({ annotations: [...prev, stroke] });
+  }
+
+  function undoAnnotation() {
+    const prev = Array.isArray(slides[activeIdx]?.content?.annotations)
+      ? (slides[activeIdx].content.annotations as AnnotationStroke[])
+      : [];
+    if (prev.length === 0) return;
+    updateContent({ annotations: prev.slice(0, -1) });
+  }
+
+  function clearAnnotations() {
+    updateContent({ annotations: [] });
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0b1120]">
@@ -345,6 +403,9 @@ export default function StudioPage() {
   const quizOpts = Array.isArray(active?.content?.quizOpts)
     ? (active.content.quizOpts as string[])
     : ["الاختيار الأول", "الاختيار الثاني", "الاختيار الثالث"];
+  const annotationCount = Array.isArray(active?.content?.annotations)
+    ? (active.content.annotations as AnnotationStroke[]).length
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-12">
@@ -375,6 +436,7 @@ export default function StudioPage() {
                 if (isPlaying) {
                   setIsPlaying(false);
                 } else {
+                  setDrawTool("off");
                   setSlideProgress(0);
                   setIsPlaying(true);
                 }
@@ -447,9 +509,101 @@ export default function StudioPage() {
               pointerMode={pointerMode}
               transitionMode={transitionMode}
               progress={slideProgress}
+              drawTool={drawTool}
+              drawColor={drawColor}
+              onAddAnnotation={handleAddAnnotation}
             />
 
-            {/* Live Drawing Scrubber + Marker SFX Toggle */}
+            {/* Day 5: Freehand Pen & Highlighter Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setSlideProgress(1);
+                    setDrawTool((t) => (t === "pen" ? "off" : "pen"));
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                    drawTool === "pen"
+                      ? "bg-rose-500 text-white border-rose-400"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  <PenTool className="w-3.5 h-3.5" /> قلم حر
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setSlideProgress(1);
+                    setDrawTool((t) =>
+                      t === "highlighter" ? "off" : "highlighter"
+                    );
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                    drawTool === "highlighter"
+                      ? "bg-amber-400 text-slate-950 border-amber-300"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  <Highlighter className="w-3.5 h-3.5" /> تظليل
+                </button>
+
+                {drawTool !== "off" && (
+                  <div className="flex items-center gap-1.5 mr-1">
+                    {PEN_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => setDrawColor(c)}
+                        style={{ backgroundColor: c }}
+                        className={`w-5 h-5 rounded-full border-2 ${
+                          drawColor === c
+                            ? "border-white scale-110"
+                            : "border-transparent opacity-75"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {annotationCount > 0 && (
+                  <>
+                    <button
+                      onClick={undoAnnotation}
+                      className="p-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300"
+                      title="تراجع خطوة"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={clearAnnotations}
+                      className="p-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300"
+                      title="مسح كل الشخبطة"
+                    >
+                      <Eraser className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={() => setSfxEnabled((v) => !v)}
+                  className={`p-1.5 rounded-xl border text-xs ${
+                    sfxEnabled
+                      ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-500"
+                  }`}
+                  title="صوت القلم / الطباشير (بدون موسيقى)"
+                >
+                  {sfxEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Live Drawing Scrubber */}
             <div className="flex items-center gap-2.5 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2">
               <span className="text-[11px] font-bold text-slate-400 shrink-0">
                 الرسم {Math.round(slideProgress * 100)}%
@@ -465,32 +619,32 @@ export default function StudioPage() {
                 }}
                 className="flex-1 accent-amber-500"
               />
-              <button
-                onClick={() => setSfxEnabled((v) => !v)}
-                className={`p-1.5 rounded-xl border text-xs ${
-                  sfxEnabled
-                    ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
-                    : "bg-[#0b1120] border-[#2a3f66] text-slate-500"
-                }`}
-                title="صوت القلم / الطباشير (بدون موسيقى)"
-              >
-                {sfxEnabled ? (
-                  <Volume2 className="w-4 h-4" />
-                ) : (
-                  <VolumeX className="w-4 h-4" />
-                )}
-              </button>
             </div>
 
-            {isPlaying && active.speaker_notes && (
-              <div className="rounded-2xl bg-amber-500/15 border border-amber-500/40 px-4 py-2.5 text-xs font-bold text-amber-200 text-center">
-                🎙️ {active.speaker_notes}
-              </div>
-            )}
+            {/* Day 5: Per-Slide Voiceover Recorder & Live Teleprompter */}
+            <VoiceRecorderBar
+              slideId={active.id}
+              speakerNotes={active.speaker_notes || ""}
+              audioUrl={voiceMap[active.id]}
+              onRecorded={(sid, url, durSec) => {
+                setVoiceMap((prev) => ({ ...prev, [sid]: url }));
+                updateActive({ duration: durSec });
+                setStatusMsg({
+                  text: `تم تسجيل صوتك (${durSec} ثانية) ومزامنة مدة الشريحة تلقائياً!`,
+                });
+              }}
+              onDeleteAudio={(sid) => {
+                setVoiceMap((prev) => {
+                  const copy = { ...prev };
+                  delete copy[sid];
+                  return copy;
+                });
+              }}
+            />
           </div>
         )}
 
-        {/* Compact Studio Controls (Surface + Aspect + Pointer + Camera + Dialect) */}
+        {/* Compact Studio Controls */}
         <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
@@ -628,12 +782,13 @@ export default function StudioPage() {
                 setActiveIdx(idx);
                 setSlideProgress(1);
               }}
-              className={`px-3 py-2 rounded-xl text-xs font-extrabold shrink-0 border ${
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold shrink-0 border flex items-center gap-1 ${
                 idx === activeIdx
                   ? "bg-sky-500/20 border-sky-400 text-white"
                   : "bg-[#111a2e] border-[#1e2d4a] text-slate-300"
               }`}
             >
+              {voiceMap[s.id] ? "🎙️ " : ""}
               {idx + 1}. {LAYOUT_LABELS[s.layout] || "شريحة"}
             </button>
           ))}
@@ -677,7 +832,7 @@ export default function StudioPage() {
                   <input
                     type="number"
                     min={2}
-                    max={25}
+                    max={45}
                     value={active.duration}
                     onChange={(e) =>
                       updateActive({ duration: Number(e.target.value) || 6 })

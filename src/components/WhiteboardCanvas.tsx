@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { drawProgressiveStrokeIcon, pickIconForLayout } from "@/lib/strokeIcons";
+
+export interface AnnotationStroke {
+  tool: "pen" | "highlighter";
+  color: string;
+  points: Array<{ x: number; y: number }>;
+}
 
 export interface CanvasSlide {
   id: string;
@@ -23,8 +29,11 @@ interface WhiteboardCanvasProps {
   aspect: "16:9" | "9:16";
   pointerMode: "hand" | "laser" | "none";
   transitionMode: "zoom" | "pan" | "focus";
-  progress: number; // 0..1
+  progress: number;
   brandName?: string;
+  drawTool?: "off" | "pen" | "highlighter";
+  drawColor?: string;
+  onAddAnnotation?: (stroke: AnnotationStroke) => void;
 }
 
 interface ThemePalette {
@@ -109,7 +118,6 @@ function roundRect(
   ctx.closePath();
 }
 
-// Smooth RTL text reveal so Arabic ligatures stay 100% intact while hand writes right-to-left
 function drawRevealRTLText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -157,14 +165,11 @@ function drawHandPointer(
 
   ctx.save();
   ctx.translate(x, y);
-
-  // Subtle shadow
   ctx.shadowColor = "rgba(0,0,0,0.35)";
   ctx.shadowBlur = 18;
   ctx.shadowOffsetX = 6;
   ctx.shadowOffsetY = 12;
 
-  // Marker or Chalk body angled at ~42 degrees down-right
   ctx.rotate(0.68);
   const isChalk = surface === "chalkboard";
   if (isChalk) {
@@ -172,7 +177,6 @@ function drawHandPointer(
     ctx.fillStyle = "#fef3c7";
     ctx.fill();
   } else {
-    // Marker tip
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(-7, 18);
@@ -180,7 +184,6 @@ function drawHandPointer(
     ctx.closePath();
     ctx.fillStyle = surface === "cinema" ? "#f59e0b" : "#1e293b";
     ctx.fill();
-    // Marker barrel
     roundRect(ctx, -10, 16, 20, 92, 6);
     ctx.fillStyle = "#0f172a";
     ctx.fill();
@@ -189,31 +192,21 @@ function drawHandPointer(
     ctx.fill();
   }
 
-  // Stylized warm teacher hand gripping the marker
   ctx.fillStyle = "#f1c27d";
   ctx.strokeStyle = "#c68642";
   ctx.lineWidth = 3;
-
-  // Palm
   roundRect(ctx, -22, 42, 64, 72, 22);
   ctx.fill();
   ctx.stroke();
-
-  // Thumb wrapping over barrel
   roundRect(ctx, -26, 36, 30, 18, 9);
   ctx.fill();
   ctx.stroke();
-
-  // Index finger near tip
   roundRect(ctx, 2, 28, 18, 40, 9);
   ctx.fill();
   ctx.stroke();
-
-  // Shirt cuff
   roundRect(ctx, -24, 108, 72, 46, 10);
   ctx.fillStyle = "#1e3a8a";
   ctx.fill();
-
   ctx.restore();
 }
 
@@ -234,6 +227,45 @@ function drawLaserPointer(
   ctx.restore();
 }
 
+function renderAnnotationStrokes(
+  ctx: CanvasRenderingContext2D,
+  strokes: AnnotationStroke[],
+  W: number,
+  H: number,
+  revealRatio: number
+) {
+  if (!strokes.length || revealRatio <= 0) return;
+  const totalPts = strokes.reduce((acc, s) => acc + s.points.length, 0);
+  const limitPts = Math.ceil(totalPts * clamp01(revealRatio));
+  let used = 0;
+
+  for (const stroke of strokes) {
+    if (used >= limitPts || stroke.points.length < 2) break;
+    const count = Math.min(stroke.points.length, limitPts - used);
+    used += count;
+    if (count < 2) continue;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (stroke.tool === "highlighter") {
+      ctx.globalAlpha = 0.34;
+      ctx.lineWidth = 34;
+    } else {
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = 8;
+    }
+    ctx.strokeStyle = stroke.color;
+    ctx.beginPath();
+    ctx.moveTo(stroke.points[0].x * W, stroke.points[0].y * H);
+    for (let i = 1; i < count; i++) {
+      ctx.lineTo(stroke.points[i].x * W, stroke.points[i].y * H);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export default function WhiteboardCanvas({
   slide,
   slideIndex,
@@ -245,8 +277,46 @@ export default function WhiteboardCanvas({
   transitionMode,
   progress,
   brandName = "أستاذ موشن PRO",
+  drawTool = "off",
+  drawColor = "#ef4444",
+  onAddAnnotation,
 }: WhiteboardCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [liveStroke, setLiveStroke] = useState<AnnotationStroke | null>(null);
+  const isDrawingRef = useRef(false);
+
+  function getNormCoords(e: React.PointerEvent<HTMLCanvasElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: clamp01((e.clientX - rect.left) / rect.width),
+      y: clamp01((e.clientY - rect.top) / rect.height),
+    };
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (drawTool === "off") return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    isDrawingRef.current = true;
+    const pt = getNormCoords(e);
+    setLiveStroke({ tool: drawTool, color: drawColor, points: [pt] });
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!isDrawingRef.current || drawTool === "off") return;
+    const pt = getNormCoords(e);
+    setLiveStroke((prev) =>
+      prev ? { ...prev, points: [...prev.points, pt] } : null
+    );
+  }
+
+  function handlePointerUp() {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    if (liveStroke && liveStroke.points.length >= 2 && onAddAnnotation) {
+      onAddAnnotation(liveStroke);
+    }
+    setLiveStroke(null);
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -264,14 +334,12 @@ export default function WhiteboardCanvas({
     const pal = getPalette(surface);
     const p = clamp01(progress);
 
-    // 1. Background Surface
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
     bgGrad.addColorStop(0, pal.bg1);
     bgGrad.addColorStop(1, pal.bg2);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle Studio Dot Grid
     ctx.fillStyle = pal.grid;
     const step = 48;
     for (let gx = step; gx < W; gx += step) {
@@ -280,13 +348,11 @@ export default function WhiteboardCanvas({
       }
     }
 
-    // Chalkboard wooden tray bottom accent
     if (surface === "chalkboard") {
       ctx.fillStyle = "#5c3a21";
       ctx.fillRect(0, H - 22, W, 22);
     }
 
-    // 2. Camera Transition Transform (VideoScribe / Prezi feel)
     ctx.save();
     const enterT = easeOutCubic(p / 0.16);
     if (transitionMode === "zoom") {
@@ -308,7 +374,6 @@ export default function WhiteboardCanvas({
     const contentW = W - padX * 2;
     let activeTip: { tipX: number; tipY: number } | null = null;
 
-    // Header Bar
     ctx.font = `700 ${aspect === "9:16" ? 32 : 28}px Cairo, sans-serif`;
     ctx.fillStyle = pal.subInk;
     ctx.textAlign = "right";
@@ -318,13 +383,11 @@ export default function WhiteboardCanvas({
     ctx.textAlign = "left";
     ctx.fillText(`شريحة ${slideIndex + 1} / ${totalSlides}`, padX, 76);
 
-    // Accent Top Rule
     ctx.fillStyle = pal.accent;
     ctx.fillRect(W - padX - 180 * enterT, 96, 180 * enterT, 6);
 
     const iconKey = pickIconForLayout(slide.layout, subject);
 
-    // 3. Layout Rendering
     if (slide.layout === "cover") {
       const iconSize = aspect === "9:16" ? 260 : 220;
       const iconProg = clamp01(p / 0.35);
@@ -354,7 +417,6 @@ export default function WhiteboardCanvas({
       );
       if (tRes.active) activeTip = tRes;
 
-      // Decorative underline sweep
       const lineP = easeOutCubic((p - 0.58) / 0.14);
       if (lineP > 0) {
         const lw = Math.min(540, contentW * 0.5) * lineP;
@@ -378,7 +440,6 @@ export default function WhiteboardCanvas({
         if (sRes.active) activeTip = sRes;
       }
     } else {
-      // Standard Slide Header + Icon
       const iconSize = aspect === "9:16" ? 130 : 120;
       const iconProg = clamp01(p / 0.2);
       const iconTip = drawProgressiveStrokeIcon(
@@ -432,7 +493,6 @@ export default function WhiteboardCanvas({
           const segStart = 0.3 + i * 0.16;
           const itemP = clamp01((p - segStart) / 0.16);
           if (itemP <= 0) return;
-
           const y = bodyTop + i * (rowH + 24);
           ctx.save();
           ctx.globalAlpha = easeOutCubic(itemP);
@@ -443,7 +503,6 @@ export default function WhiteboardCanvas({
           ctx.lineWidth = 3;
           ctx.stroke();
 
-          // Number badge
           ctx.fillStyle = i % 2 === 0 ? pal.accent : pal.accent2;
           ctx.beginPath();
           ctx.arc(W - padX - 58, y + rowH / 2, 32, 0, Math.PI * 2);
@@ -454,7 +513,7 @@ export default function WhiteboardCanvas({
           ctx.fillText(String(i + 1), W - padX - 58, y + rowH / 2 + 11);
           ctx.restore();
 
-          ctx.font = `700 ${aspect === "9:16" ? 40 : 40}px Cairo, sans-serif`;
+          ctx.font = "700 40px Cairo, sans-serif";
           ctx.fillStyle = pal.ink;
           const res = drawRevealRTLText(
             ctx,
@@ -480,7 +539,6 @@ export default function WhiteboardCanvas({
         const colW = (contentW - 48) / 2;
         const cardH = aspect === "9:16" ? 760 : 580;
 
-        // Right Column (First in RTL)
         const c1P = clamp01((p - 0.3) / 0.3);
         if (c1P > 0) {
           const rx = W - padX - colW;
@@ -515,7 +573,6 @@ export default function WhiteboardCanvas({
           });
         }
 
-        // Left Column (Second in RTL)
         const c2P = clamp01((p - 0.58) / 0.32);
         if (c2P > 0) {
           const lx = padX;
@@ -560,10 +617,8 @@ export default function WhiteboardCanvas({
         steps.slice(0, 3).forEach((st, i) => {
           const sp = clamp01((p - (0.3 + i * 0.2)) / 0.2);
           if (sp <= 0) return;
-          // RTL order: step 0 on right
           const x = W - padX - boxW * (i + 1) - i * 36;
           const y = bodyTop + 40;
-
           ctx.save();
           ctx.globalAlpha = easeOutCubic(sp);
           roundRect(ctx, x, y, boxW, boxH, 28);
@@ -585,15 +640,7 @@ export default function WhiteboardCanvas({
 
           ctx.font = "700 36px Cairo, sans-serif";
           ctx.fillStyle = pal.ink;
-          const res = drawRevealRTLText(
-            ctx,
-            st,
-            x + boxW / 2,
-            y + 220,
-            boxW - 44,
-            sp,
-            "center"
-          );
+          const res = drawRevealRTLText(ctx, st, x + boxW / 2, y + 220, boxW - 44, sp, "center");
           if (res.active) activeTip = res;
         });
       } else if (slide.layout === "rule") {
@@ -612,29 +659,13 @@ export default function WhiteboardCanvas({
 
           ctx.font = `900 ${aspect === "9:16" ? 54 : 58}px Cairo, sans-serif`;
           ctx.fillStyle = pal.ink;
-          const r1 = drawRevealRTLText(
-            ctx,
-            String(slide.content?.formula || ""),
-            W / 2,
-            bodyTop + 210,
-            contentW - 80,
-            rp,
-            "center"
-          );
+          const r1 = drawRevealRTLText(ctx, String(slide.content?.formula || ""), W / 2, bodyTop + 210, contentW - 80, rp, "center");
           if (r1.active) activeTip = r1;
 
           if (slide.content?.example) {
-            ctx.font = `700 ${aspect === "9:16" ? 38 : 38}px Cairo, sans-serif`;
+            ctx.font = "700 38px Cairo, sans-serif";
             ctx.fillStyle = pal.accent2;
-            const r2 = drawRevealRTLText(
-              ctx,
-              `مثال: ${String(slide.content.example)}`,
-              W / 2,
-              bodyTop + 330,
-              contentW - 80,
-              (p - 0.65) / 0.25,
-              "center"
-            );
+            const r2 = drawRevealRTLText(ctx, `مثال: ${String(slide.content.example)}`, W / 2, bodyTop + 330, contentW - 80, (p - 0.65) / 0.25, "center");
             if (r2.active) activeTip = r2;
           }
         }
@@ -679,15 +710,7 @@ export default function WhiteboardCanvas({
 
         ctx.font = `900 ${aspect === "9:16" ? 44 : 46}px Cairo, sans-serif`;
         ctx.fillStyle = pal.ink;
-        const qRes = drawRevealRTLText(
-          ctx,
-          qText,
-          W - padX,
-          bodyTop + 44,
-          contentW,
-          (p - 0.26) / 0.18,
-          "right"
-        );
+        const qRes = drawRevealRTLText(ctx, qText, W - padX, bodyTop + 44, contentW, (p - 0.26) / 0.18, "right");
         if (qRes.active) activeTip = qRes;
 
         opts.slice(0, 3).forEach((opt, i) => {
@@ -708,18 +731,20 @@ export default function WhiteboardCanvas({
 
           ctx.font = "700 38px Cairo, sans-serif";
           ctx.fillStyle = isWinner ? "#10b981" : pal.ink;
-          const r = drawRevealRTLText(
-            ctx,
-            `${isWinner ? "✓ " : `${i + 1}) `}${opt}`,
-            W - padX - 36,
-            y + 74,
-            contentW - 72,
-            op,
-            "right"
-          );
+          const r = drawRevealRTLText(ctx, `${isWinner ? "✓ " : `${i + 1}) `}${opt}`, W - padX - 36, y + 74, contentW - 72, op, "right");
           if (r.active) activeTip = r;
         });
       }
+    }
+
+    // Teacher Freehand Annotations Layer (animated in last 25% or fully visible at 100%)
+    const savedAnnotations = Array.isArray(slide.content?.annotations)
+      ? (slide.content.annotations as AnnotationStroke[])
+      : [];
+    const annReveal = p >= 0.99 ? 1 : clamp01((p - 0.72) / 0.25);
+    renderAnnotationStrokes(ctx, savedAnnotations, W, H, annReveal);
+    if (liveStroke) {
+      renderAnnotationStrokes(ctx, [liveStroke], W, H, 1);
     }
 
     // Footer Brand Watermark
@@ -730,7 +755,6 @@ export default function WhiteboardCanvas({
     ctx.fillText(brandName, W - padX, H - 44);
     ctx.globalAlpha = 1;
 
-    // 4. Active Drawing Hand or Laser Pointer
     if (activeTip && pointerMode === "hand") {
       drawHandPointer(ctx, activeTip.tipX, activeTip.tipY, surface, p);
     } else if (activeTip && pointerMode === "laser") {
@@ -749,14 +773,22 @@ export default function WhiteboardCanvas({
     transitionMode,
     progress,
     brandName,
+    liveStroke,
   ]);
 
   return (
     <canvas
       ref={canvasRef}
-      className={`w-full rounded-3xl border-2 border-[#2a3f66] shadow-2xl bg-black ${
-        aspect === "9:16" ? "max-w-[300px] mx-auto aspect-[9/16]" : "aspect-video"
-      }`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      style={{ touchAction: drawTool === "off" ? "auto" : "none" }}
+      className={`w-full rounded-3xl border-2 shadow-2xl bg-black ${
+        drawTool !== "off"
+          ? "border-amber-400 cursor-crosshair"
+          : "border-[#2a3f66]"
+      } ${aspect === "9:16" ? "max-w-[300px] mx-auto aspect-[9/16]" : "aspect-video"}`}
     />
   );
 }
