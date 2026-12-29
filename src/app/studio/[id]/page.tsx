@@ -9,6 +9,7 @@ import WhiteboardCanvas, {
   CanvasSlide,
 } from "@/components/WhiteboardCanvas";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
+import { ICON_CATALOG } from "@/lib/strokeIcons";
 import {
   ArrowRight,
   Sparkles,
@@ -31,6 +32,8 @@ import {
   ImageDown,
   Share2,
   Trophy,
+  ImagePlus,
+  X,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -88,6 +91,7 @@ export default function StudioPage() {
   const params = useParams();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const slideImgInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const activeAudioElRef = useRef<HTMLAudioElement | null>(null);
@@ -564,6 +568,48 @@ export default function StudioPage() {
     updateContent({ annotations: [] });
   }
 
+  // Day 8: Upload & auto-compress custom diagram/map image for active slide
+  async function handleSlideImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("تعذر قراءة الصورة"));
+        reader.readAsDataURL(file);
+      });
+      const compressed = await new Promise<string>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 960;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          const ctx = c.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            resolve(c.toDataURL("image/jpeg", 0.78));
+          } else {
+            resolve(dataUrl);
+          }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+      updateContent({ imageDataUrl: compressed });
+      setStatusMsg({
+        text: "تمت إضافة الصورة/الخريطة للشريحة بنجاح! اضغط «حفظ» لتثبيتها على السحابة.",
+        isError: false,
+      });
+    } catch {
+      setStatusMsg({ text: "تعذر معالجة الصورة المختارة.", isError: true });
+    } finally {
+      if (slideImgInputRef.current) slideImgInputRef.current.value = "";
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0b1120]">
@@ -591,6 +637,13 @@ export default function StudioPage() {
         type="file"
         accept="image/*"
         onChange={handleBookPhotoSelect}
+        className="hidden"
+      />
+      <input
+        ref={slideImgInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleSlideImageUpload}
         className="hidden"
       />
 
@@ -1066,6 +1119,46 @@ export default function StudioPage() {
                   <Trash2 className="w-3.5 h-3.5" /> حذف
                 </button>
               )}
+            </div>
+
+            {/* Day 8: 28-Icon Hand-Drawn Picker + Custom Slide Diagram/Map Uploader */}
+            <div className="flex flex-wrap items-center gap-2 bg-[#0b1120] border border-[#2a3f66] rounded-2xl p-2.5">
+              <div className="flex items-center gap-1.5 flex-1 min-w-[160px]">
+                <span className="text-[11px] font-bold text-slate-400 shrink-0">
+                  الرسمة:
+                </span>
+                <select
+                  value={String(active.content?.customIcon || "auto")}
+                  onChange={(e) => updateContent({ customIcon: e.target.value })}
+                  className="flex-1 rounded-xl bg-[#111a2e] border border-[#2a3f66] px-2.5 py-1.5 text-xs font-bold text-sky-300"
+                >
+                  {ICON_CATALOG.map((ic) => (
+                    <option key={ic.id} value={ic.id}>
+                      {ic.emoji} {ic.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => slideImgInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-extrabold flex items-center gap-1.5"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+                {active.content?.imageDataUrl ? "تغيير الصورة/الخريطة" : "إضافة صورة / خريطة"}
+              </button>
+
+              {typeof active.content?.imageDataUrl === "string" &&
+                active.content.imageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => updateContent({ imageDataUrl: "" })}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1"
+                  >
+                    <X className="w-3.5 h-3.5" /> إزالة الصورة
+                  </button>
+                )}
             </div>
 
             <div>

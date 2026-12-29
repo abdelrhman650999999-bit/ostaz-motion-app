@@ -286,6 +286,34 @@ export default function WhiteboardCanvas({
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [liveStroke, setLiveStroke] = useState<AnnotationStroke | null>(null);
   const isDrawingRef = useRef(false);
+  const loadedImgRef = useRef<{ src: string; img: HTMLImageElement | null }>({
+    src: "",
+    img: null,
+  });
+  const [imgRev, setImgRev] = useState(0);
+
+  const slideImgSrc =
+    typeof slide.content?.imageDataUrl === "string"
+      ? slide.content.imageDataUrl
+      : "";
+
+  useEffect(() => {
+    if (!slideImgSrc) {
+      loadedImgRef.current = { src: "", img: null };
+      setImgRev((r) => r + 1);
+      return;
+    }
+    if (loadedImgRef.current.src === slideImgSrc && loadedImgRef.current.img) {
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      loadedImgRef.current = { src: slideImgSrc, img };
+      setImgRev((r) => r + 1);
+    };
+    img.src = slideImgSrc;
+  }, [slideImgSrc]);
 
   function setRefs(el: HTMLCanvasElement | null) {
     localCanvasRef.current = el;
@@ -395,7 +423,11 @@ export default function WhiteboardCanvas({
     ctx.fillStyle = pal.accent;
     ctx.fillRect(W - padX - 180 * enterT, 96, 180 * enterT, 6);
 
-    const iconKey = pickIconForLayout(slide.layout, subject);
+    const customIcon =
+      typeof slide.content?.customIcon === "string"
+        ? slide.content.customIcon
+        : undefined;
+    const iconKey = pickIconForLayout(slide.layout, subject, customIcon);
 
     if (slide.layout === "cover") {
       const iconSize = aspect === "9:16" ? 260 : 220;
@@ -670,6 +702,54 @@ export default function WhiteboardCanvas({
       }
     }
 
+    // Day 8: Custom Slide Diagram / Map Image Card with Progressive Wipe Reveal
+    const customImg =
+      slideImgSrc && loadedImgRef.current.src === slideImgSrc
+        ? loadedImgRef.current.img
+        : null;
+    if (customImg && customImg.naturalWidth > 0) {
+      const imgReveal = easeOutCubic(clamp01((p - 0.14) / 0.34));
+      if (imgReveal > 0.01) {
+        const cardW = aspect === "9:16" ? contentW : 520;
+        const cardH = aspect === "9:16" ? 410 : 310;
+        const cardX = padX;
+        const cardY = aspect === "9:16" ? H - cardH - 120 : H - cardH - 86;
+
+        ctx.save();
+        ctx.globalAlpha = imgReveal;
+        ctx.shadowColor = "rgba(0,0,0,0.32)";
+        ctx.shadowBlur = 22;
+        ctx.shadowOffsetY = 8;
+        roundRect(ctx, cardX, cardY, cardW, cardH, 24);
+        ctx.fillStyle = pal.isDark ? "#0b1120" : "#ffffff";
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = pal.accent;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Progressive wipe clip from right to left (RTL feel)
+        ctx.beginPath();
+        const clipW = cardW * imgReveal;
+        ctx.rect(cardX + (cardW - clipW), cardY, clipW, cardH);
+        ctx.clip();
+
+        const pad = 12;
+        const availW = cardW - pad * 2;
+        const availH = cardH - pad * 2;
+        const scale = Math.min(
+          availW / customImg.naturalWidth,
+          availH / customImg.naturalHeight
+        );
+        const dw = customImg.naturalWidth * scale;
+        const dh = customImg.naturalHeight * scale;
+        const dx = cardX + (cardW - dw) / 2;
+        const dy = cardY + (cardH - dh) / 2;
+        ctx.drawImage(customImg, dx, dy, dw, dh);
+        ctx.restore();
+      }
+    }
+
     const savedAnnotations = Array.isArray(slide.content?.annotations)
       ? (slide.content.annotations as AnnotationStroke[])
       : [];
@@ -705,6 +785,8 @@ export default function WhiteboardCanvas({
     progress,
     brandName,
     liveStroke,
+    imgRev,
+    slideImgSrc,
   ]);
 
   return (
