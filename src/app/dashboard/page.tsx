@@ -16,6 +16,8 @@ import {
   Trophy,
   FileText,
   Check,
+  Copy,
+  Search,
 } from "lucide-react";
 
 interface Profile {
@@ -51,6 +53,9 @@ export default function DashboardPage() {
   const [brandInput, setBrandInput] = useState("");
   const [savingBrand, setSavingBrand] = useState(false);
   const [brandSaved, setBrandSaved] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("الكل");
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   async function loadData() {
     const {
@@ -213,6 +218,53 @@ export default function DashboardPage() {
     setLessons((prev) => prev.filter((l) => l.id !== id));
   }
 
+  // Day 11: Duplicate entire lesson + all slides in cloud
+  async function handleDuplicateLesson(ls: Lesson) {
+    const uid = profile?.id || userId;
+    if (!uid) return;
+    setDuplicatingId(ls.id);
+    try {
+      const { data: created, error } = await supabase
+        .from("lessons")
+        .insert({
+          user_id: uid,
+          title: `${ls.title} (نسخة)`,
+          subject: ls.subject,
+          grade: ls.grade,
+          surface: ls.surface || "whiteboard",
+        })
+        .select()
+        .single();
+      if (error || !created) throw new Error(error?.message || "تعذر نسخ الدرس");
+
+      const { data: oldSlides } = await supabase
+        .from("slides")
+        .select("*")
+        .eq("lesson_id", ls.id)
+        .order("order_index", { ascending: true });
+
+      if (oldSlides && oldSlides.length > 0) {
+        const clonedRows = oldSlides.map((s: Record<string, unknown>, idx: number) => ({
+          lesson_id: created.id,
+          order_index: idx,
+          layout: s.layout,
+          duration: s.duration,
+          title: s.title,
+          subtitle: s.subtitle,
+          icon: s.icon,
+          speaker_notes: s.speaker_notes,
+          content: s.content || {},
+        }));
+        await supabase.from("slides").insert(clonedRows);
+      }
+      setLessons((prev) => [created as Lesson, ...prev]);
+    } catch (e: unknown) {
+      setErrMsg(e instanceof Error ? e.message : "تعذر نسخ الدرس");
+    } finally {
+      setDuplicatingId(null);
+    }
+  }
+
   async function handleSaveBrand(e: React.FormEvent) {
     e.preventDefault();
     const uid = profile?.id || userId;
@@ -241,6 +293,22 @@ export default function DashboardPage() {
       </div>
     );
   }
+
+  const subjects = [
+    "الكل",
+    ...Array.from(new Set(lessons.map((l) => (l.subject || "عام").trim()))),
+  ];
+  const filteredLessons = lessons.filter((ls) => {
+    const matchSub =
+      subjectFilter === "الكل" || (ls.subject || "عام").trim() === subjectFilter;
+    const q = searchQuery.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      ls.title.toLowerCase().includes(q) ||
+      (ls.subject || "").toLowerCase().includes(q) ||
+      (ls.grade || "").toLowerCase().includes(q);
+    return matchSub && matchQ;
+  });
 
   return (
     <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-12">
@@ -358,17 +426,48 @@ export default function DashboardPage() {
         </form>
 
         <section>
-          <h3 className="text-sm font-extrabold text-slate-300 mb-3 flex items-center gap-1.5">
-            <BookOpen className="w-4 h-4 text-sky-400" /> دروسك المحفوظة (
-            {lessons.length})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-extrabold text-slate-300 flex items-center gap-1.5">
+              <BookOpen className="w-4 h-4 text-sky-400" /> مكتبة دروسك (
+              {filteredLessons.length} / {lessons.length})
+            </h3>
+            <div className="relative flex-1 min-w-[180px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث بالعنوان أو الصف..."
+                className="w-full rounded-xl bg-[#111a2e] border border-[#2a3f66] pr-8 pl-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+              />
+            </div>
+          </div>
+
+          {subjects.length > 2 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2">
+              {subjects.map((sub) => (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setSubjectFilter(sub)}
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold shrink-0 border ${
+                    subjectFilter === sub
+                      ? "bg-amber-500 text-slate-950 border-amber-400"
+                      : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          )}
           {lessons.length === 0 ? (
             <div className="bg-[#111a2e] border border-dashed border-[#2a3f66] rounded-3xl p-8 text-center text-slate-400 text-sm">
               لا توجد دروس بعد—اكتب عنوان أول درس فوق واضغط «إنشاء الدرس» للبدء!
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {lessons.map((ls) => (
+              {filteredLessons.map((ls) => (
                 <div
                   key={ls.id}
                   className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-amber-500/40 transition"
@@ -404,6 +503,18 @@ export default function DashboardPage() {
                       <FileText className="w-3.5 h-3.5" />
                       <span>ملزمة</span>
                     </Link>
+                    <button
+                      onClick={() => handleDuplicateLesson(ls)}
+                      disabled={duplicatingId === ls.id}
+                      className="p-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 disabled:opacity-50"
+                      title="نسخ الدرس بالكامل"
+                    >
+                      {duplicatingId === ls.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
                     <button
                       onClick={() => handleDelete(ls.id)}
                       className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30"

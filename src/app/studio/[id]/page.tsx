@@ -35,6 +35,9 @@ import {
   ImagePlus,
   X,
   FileText,
+  Copy,
+  MoveRight,
+  MoveLeft,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -544,6 +547,65 @@ export default function StudioPage() {
     const next = slides.filter((s) => s.id !== target.id);
     setSlides(next);
     setActiveIdx(Math.max(0, activeIdx - 1));
+  }
+
+  // Day 11: Reorder active slide left/right & persist order_index to cloud
+  async function moveActiveSlide(dir: -1 | 1) {
+    const newIdx = activeIdx + dir;
+    if (newIdx < 0 || newIdx >= slides.length) return;
+    const copy = [...slides];
+    const [moved] = copy.splice(activeIdx, 1);
+    copy.splice(newIdx, 0, moved);
+    const reindexed = copy.map((s, idx) => ({ ...s, order_index: idx }));
+    setSlides(reindexed);
+    setActiveIdx(newIdx);
+    await Promise.all(
+      reindexed.map((s) =>
+        supabase.from("slides").update({ order_index: s.order_index }).eq("id", s.id)
+      )
+    );
+    setStatusMsg({ text: `تم نقل الشريحة إلى الترتيب رقم ${newIdx + 1} وحفظه.` });
+    setTimeout(() => setStatusMsg(null), 1800);
+  }
+
+  // Day 11: Duplicate active slide right after current position
+  async function duplicateActiveSlide() {
+    const src = slides[activeIdx];
+    if (!src) return;
+    const insertIdx = activeIdx + 1;
+    const { data } = await supabase
+      .from("slides")
+      .insert({
+        lesson_id: lessonId,
+        order_index: insertIdx,
+        layout: src.layout,
+        duration: src.duration,
+        title: `${src.title} (نسخة)`,
+        subtitle: src.subtitle,
+        speaker_notes: src.speaker_notes,
+        content: src.content || {},
+      })
+      .select()
+      .single();
+    if (data) {
+      const cloned = data as CanvasSlide;
+      const copy = [...slides];
+      copy.splice(insertIdx, 0, cloned);
+      const reindexed = copy.map((s, idx) => ({ ...s, order_index: idx }));
+      setSlides(reindexed);
+      setActiveIdx(insertIdx);
+      setSlideProgress(1);
+      if (typeof cloned.content?.audioDataUrl === "string" && cloned.content.audioDataUrl) {
+        setVoiceMap((prev) => ({ ...prev, [cloned.id]: String(cloned.content.audioDataUrl) }));
+      }
+      await Promise.all(
+        reindexed.map((s) =>
+          supabase.from("slides").update({ order_index: s.order_index }).eq("id", s.id)
+        )
+      );
+      setStatusMsg({ text: "تم نسخ الشريحة بالكامل بنجاح!" });
+      setTimeout(() => setStatusMsg(null), 2000);
+    }
   }
 
   function updateActive(patch: Partial<CanvasSlide>) {
@@ -1134,14 +1196,42 @@ export default function StudioPage() {
                   <span className="text-slate-400">ث</span>
                 </div>
               </div>
-              {slides.length > 1 && (
+              <div className="flex items-center gap-1.5">
                 <button
-                  onClick={deleteActiveSlide}
-                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1"
+                  type="button"
+                  onClick={() => moveActiveSlide(-1)}
+                  disabled={activeIdx === 0}
+                  className="p-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300 disabled:opacity-35"
+                  title="تقديم الشريحة للأمام"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> حذف
+                  <MoveRight className="w-3.5 h-3.5" />
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => moveActiveSlide(1)}
+                  disabled={activeIdx >= slides.length - 1}
+                  className="p-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300 disabled:opacity-35"
+                  title="تأخير الشريحة للخلف"
+                >
+                  <MoveLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={duplicateActiveSlide}
+                  className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1"
+                  title="نسخ الشريحة"
+                >
+                  <Copy className="w-3.5 h-3.5" /> نسخ
+                </button>
+                {slides.length > 1 && (
+                  <button
+                    onClick={deleteActiveSlide}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> حذف
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Day 8: 28-Icon Hand-Drawn Picker + Custom Slide Diagram/Map Uploader */}
