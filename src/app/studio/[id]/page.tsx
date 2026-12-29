@@ -1779,25 +1779,7 @@ ${link}
                     type="button"
                     onClick={() => { setExportDrawerOpen(false); handleGenerateAIExam(); }}
                     disabled={examLoading || exporting}
-                    className="py-2.5 px-3 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center j
-                  <button
-                    type="button"
-                    onClick={() => { setExportDrawerOpen(false); handleDownloadSrtSubtitles(); }}
-                    disabled={exporting}
-                    className="py-2.5 px-3 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Subtitles className="w-3.5 h-3.5 shrink-0" />
-                    <span>ملف ترجمة (.srt)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setExportDrawerOpen(false); handleCopyYoutubeChapters(); }}
-                    disabled={exporting}
-                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Copy className="w-3.5 h-3.5 shrink-0" />
-                    <span>فصول يوتيوب</span>
-                  </button>ustify-center gap-1.5 disabled:opacity-50"
+                    className="py-2.5 px-3 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     {examLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListChecks className="w-3.5 h-3.5 shrink-0" />}
                     <span>امتحان 5 أسئلة AI</span>
@@ -1828,6 +1810,24 @@ ${link}
                   >
                     <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>غلاف ريلز</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleDownloadSrtSubtitles(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Subtitles className="w-3.5 h-3.5 shrink-0" />
+                    <span>ملف ترجمة (.srt)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleCopyYoutubeChapters(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span>فصول يوتيوب</span>
                   </button>
                 </div>
               </div>
