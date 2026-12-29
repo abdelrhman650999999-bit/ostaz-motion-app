@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { LESSON_TEMPLATES, LessonTemplate } from "@/lib/lessonTemplates";
 import {
   Plus,
   Trash2,
@@ -56,6 +57,7 @@ export default function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("الكل");
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [tplLoadingId, setTplLoadingId] = useState<string | null>(null);
 
   async function loadData() {
     const {
@@ -265,6 +267,45 @@ export default function DashboardPage() {
     }
   }
 
+  // Day 15: Create complete lesson from Pro Subject Template in 1 tap
+  async function handleCreateFromTemplate(tpl: LessonTemplate) {
+    const uid = profile?.id || userId;
+    if (!uid) return;
+    setTplLoadingId(tpl.id);
+    setErrMsg(null);
+    try {
+      const { data: created, error } = await supabase
+        .from("lessons")
+        .insert({
+          user_id: uid,
+          title: tpl.name,
+          subject: tpl.subject,
+          grade: tpl.grade,
+          surface: tpl.surface,
+        })
+        .select()
+        .single();
+      if (error || !created) throw new Error(error?.message || "تعذر إنشاء القالب");
+
+      const rows = tpl.slides.map((s, idx) => ({
+        lesson_id: created.id,
+        order_index: idx,
+        layout: s.layout,
+        duration: s.duration,
+        title: s.title,
+        subtitle: s.subtitle,
+        icon: s.icon,
+        speaker_notes: s.speaker_notes,
+        content: s.content,
+      }));
+      await supabase.from("slides").insert(rows);
+      router.push(`/studio/${created.id}`);
+    } catch (err: unknown) {
+      setErrMsg(err instanceof Error ? err.message : "تعذر إنشاء القالب");
+      setTplLoadingId(null);
+    }
+  }
+
   async function handleSaveBrand(e: React.FormEvent) {
     e.preventDefault();
     const uid = profile?.id || userId;
@@ -399,6 +440,39 @@ export default function DashboardPage() {
             إنشاء الدرس وفتح الاستوديو
           </button>
         </form>
+
+        {/* Day 15: 6 Pro Subject Templates (1-Tap Instant Lesson) */}
+        <section className="flex flex-col gap-2.5">
+          <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-1.5">
+            ⚡ قوالب مواد جاهزة بضغطة واحدة (ابدأ الإنتاج في ثانيتين)
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {LESSON_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                disabled={tplLoadingId !== null}
+                onClick={() => handleCreateFromTemplate(tpl)}
+                className="text-right bg-[#111a2e] hover:bg-[#16233d] border border-[#2a3f66] hover:border-amber-400/60 rounded-2xl p-3 flex flex-col gap-1 transition disabled:opacity-50"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-lg">{tpl.emoji}</span>
+                  {tplLoadingId === tpl.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                  ) : (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                      {tpl.subject}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-black text-white">{tpl.name}</div>
+                <div className="text-[10px] text-slate-400 leading-snug">
+                  {tpl.desc}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
 
         {/* Day 10: Custom Teacher Branding & Watermark Bar */}
         <form

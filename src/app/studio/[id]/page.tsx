@@ -10,6 +10,8 @@ import WhiteboardCanvas, {
 } from "@/components/WhiteboardCanvas";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import { ICON_CATALOG } from "@/lib/strokeIcons";
+import { exportLessonToPPTX } from "@/lib/pptxExport";
+import { renderCarouselSlidePNG } from "@/lib/carouselExport";
 import {
   ArrowRight,
   Sparkles,
@@ -38,6 +40,9 @@ import {
   Copy,
   MoveRight,
   MoveLeft,
+  Presentation,
+  LayoutGrid,
+  ListChecks,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -128,6 +133,10 @@ export default function StudioPage() {
 
   // Day 6: Real Video Export State
   const [exporting, setExporting] = useState(false);
+  const [pptxLoading, setPptxLoading] = useState(false);
+  const [carouselLoading, setCarouselLoading] = useState(false);
+  const [carouselImages, setCarouselImages] = useState<string[]>([]);
+  const [examLoading, setExamLoading] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
   const [shareUrl, setShareUrl] = useState<string | null>(null);
 
@@ -517,6 +526,135 @@ export default function StudioPage() {
     e.target.value = "";
   }
 
+  // Day 12: Native PowerPoint (.pptx) Export
+  async function handleExportPPTX() {
+    if (slides.length === 0) return;
+    setPptxLoading(true);
+    setStatusMsg({ text: "جاري تجهيز ملف الباوربوينت (.pptx)..." });
+    try {
+      await exportLessonToPPTX({
+        lessonTitle,
+        subject,
+        grade,
+        surface,
+        brandName: teacherBrand,
+        slides,
+      });
+      setStatusMsg({ text: "تم تحميل ملف الباوربوينت (.pptx) بنجاح! قابل للتعديل بالكامل." });
+      setTimeout(() => setStatusMsg(null), 3500);
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "تعذر تصدير ملف الباوربوينت.",
+        isError: true,
+      });
+    } finally {
+      setPptxLoading(false);
+    }
+  }
+
+  // Day 13: Square 1080x1080 Carousel PNG Pack Export
+  async function handleExportCarousel() {
+    if (slides.length === 0) return;
+    setCarouselLoading(true);
+    setStatusMsg({ text: "جاري توليد صور الكاروسيل المربعة (1080×1080)..." });
+    try {
+      const imgs: string[] = [];
+      for (let i = 0; i < slides.length; i++) {
+        const dataUrl = await renderCarouselSlidePNG({
+          slide: slides[i],
+          index: i,
+          total: slides.length,
+          subject,
+          surface,
+          brandName: teacherBrand,
+        });
+        if (dataUrl) imgs.push(dataUrl);
+      }
+      setCarouselImages(imgs);
+      setStatusMsg({ text: `تم تجهيز ${imgs.length} صورة كاروسيل جاهزة للنشر!` });
+      setTimeout(() => setStatusMsg(null), 3000);
+    } catch {
+      setStatusMsg({ text: "تعذر توليد صور الكاروسيل.", isError: true });
+    } finally {
+      setCarouselLoading(false);
+    }
+  }
+
+  function downloadSingleCarousel(dataUrl: string, idx: number) {
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `carousel-${idx + 1}.png`;
+    a.click();
+  }
+
+  function downloadAllCarousel() {
+    carouselImages.forEach((url, i) => {
+      setTimeout(() => downloadSingleCarousel(url, i), i * 320);
+    });
+  }
+
+  // Day 14: AI 5-Question Exam Builder (appends interactive quiz slides)
+  async function handleGenerateAIExam() {
+    setExamLoading(true);
+    setStatusMsg({ text: "جاري توليد امتحان 5 أسئلة بالذكاء الاصطناعي..." });
+    try {
+      const res = await fetch("/api/ai/exam", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: lessonTitle,
+          subject,
+          grade,
+          count: 5,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذر توليد الامتحان");
+      const qs = Array.isArray(json.questions) ? json.questions : [];
+      if (qs.length === 0) throw new Error("لم يتم توليد أسئلة");
+
+      const baseOrder = slides.length;
+      const rows = qs.map((q: Record<string, unknown>, idx: number) => ({
+        lesson_id: lessonId,
+        order_index: baseOrder + idx,
+        layout: "quiz",
+        duration: 7,
+        title: String(q.title || `سؤال امتحان (${idx + 1})`),
+        subtitle: String(q.subtitle || "اختبر فهمك"),
+        speaker_notes: String(q.speaker_notes || ""),
+        content: {
+          customIcon: "target",
+          quizQ: String(q.quizQ || ""),
+          quizOpts: Array.isArray(q.quizOpts)
+            ? q.quizOpts
+            : ["الاختيار الأول", "الاختيار الثاني", "الاختيار الثالث"],
+          quizCorrect: Number(q.quizCorrect ?? 0),
+        },
+      }));
+
+      const { data: inserted, error } = await supabase
+        .from("slides")
+        .insert(rows)
+        .select();
+      if (error || !inserted) throw new Error(error?.message || "تعذر حفظ الأسئلة");
+
+      const nextSlides = [...slides, ...(inserted as CanvasSlide[])];
+      setSlides(nextSlides);
+      setActiveIdx(baseOrder);
+      setSlideProgress(1);
+      setStatusMsg({
+        text: `تمت إضافة امتحان من ${inserted.length} أسئلة تفاعلية للدرس! جاهز لبوابة الطالب وملزمة الـ PDF.`,
+      });
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "تعذر توليد الامتحان.",
+        isError: true,
+      });
+    } finally {
+      setExamLoading(false);
+    }
+  }
+
   async function addSlide() {
     const { data } = await supabase
       .from("slides")
@@ -838,6 +976,99 @@ export default function StudioPage() {
             <span>ملزمة A4 PDF</span>
           </Link>
         </div>
+
+        {/* Days 12–14: Pro Factory Export Row (PPTX + Carousel PNG + AI 5-Q Exam) */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={handleExportPPTX}
+            disabled={pptxLoading || exporting}
+            className="py-2 px-2 rounded-2xl bg-orange-500/15 border border-orange-400/40 text-orange-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            {pptxLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Presentation className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>باوربوينت PPTX</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCarousel}
+            disabled={carouselLoading || exporting}
+            className="py-2 px-2 rounded-2xl bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            {carouselLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>صور كاروسيل</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleGenerateAIExam}
+            disabled={examLoading || exporting}
+            className="py-2 px-2 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            {examLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <ListChecks className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>امتحان 5 أسئلة AI</span>
+          </button>
+        </div>
+
+        {/* Day 13: Carousel PNG Pack Preview & Download Drawer */}
+        {carouselImages.length > 0 && (
+          <div className="bg-[#111a2e] border border-fuchsia-500/40 rounded-3xl p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-black text-fuchsia-300">
+                🖼️ باقة صور الكاروسيل ({carouselImages.length} صور • 1080×1080)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={downloadAllCarousel}
+                  className="px-3 py-1.5 rounded-xl bg-fuchsia-500 text-slate-950 font-black text-xs"
+                >
+                  تحميل كل الصور
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCarouselImages([])}
+                  className="p-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex gap-2.5 overflow-x-auto pb-1">
+              {carouselImages.map((imgUrl, idx) => (
+                <div
+                  key={idx}
+                  className="shrink-0 w-36 bg-[#0b1120] border border-[#2a3f66] rounded-2xl p-1.5 flex flex-col gap-1.5"
+                >
+                  <img
+                    src={imgUrl}
+                    alt={`Slide ${idx + 1}`}
+                    className="w-full aspect-square rounded-xl object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => downloadSingleCarousel(imgUrl, idx)}
+                    className="w-full py-1 rounded-lg bg-fuchsia-500/20 text-fuchsia-200 text-[11px] font-bold"
+                  >
+                    تحميل ({idx + 1})
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {exporting && exportStatus && (
           <div className="rounded-xl bg-amber-500/15 border border-amber-400/50 px-4 py-2.5 text-xs font-black text-amber-200 text-center">
