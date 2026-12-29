@@ -188,6 +188,7 @@ export default function ClassRosterPage() {
   const [students, setStudents] = useState<StudentAggregate[]>([]);
   const [totalLessonsCount, setTotalLessonsCount] = useState(0);
   const [search, setSearch] = useState("");
+  const [tierFilter, setTierFilter] = useState<"all" | "top" | "mid" | "low">("all");
   const [previewCard, setPreviewCard] = useState<{ name: string; url: string } | null>(null);
 
   useEffect(() => {
@@ -285,9 +286,40 @@ export default function ClassRosterPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => s.name.toLowerCase().includes(q));
-  }, [students, search]);
+    return students.filter((s) => {
+      const matchName = !q || s.name.toLowerCase().includes(q);
+      const matchTier =
+        tierFilter === "all" ||
+        (tierFilter === "top" && s.avgPct >= 85) ||
+        (tierFilter === "mid" && s.avgPct >= 60 && s.avgPct < 85) ||
+        (tierFilter === "low" && s.avgPct < 60);
+      return matchName && matchTier;
+    });
+  }, [students, search, tierFilter]);
+
+  function exportRosterCSV() {
+    if (filtered.length === 0) return;
+    const rows = [
+      ["الترتيب", "اسم الطالب", "عدد الامتحانات", "مجموع الدرجات", "المجموع الكلي", "المتوسط المئوي", "المستوى"],
+      ...filtered.map((st, idx) => [
+        String(idx + 1),
+        `"${st.name.replace(/"/g, '""')}"`,
+        String(st.attempts.length),
+        String(st.totalScore),
+        String(st.totalMax),
+        `${st.avgPct}%`,
+        st.avgPct >= 85 ? "متفوق" : st.avgPct >= 60 ? "جيد" : "يحتاج متابعة",
+      ]),
+    ];
+    const csv = "\uFEFF" + rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "ostaz_class_roster.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   const classAvg = useMemo(() => {
     if (students.length === 0) return 0;
@@ -345,6 +377,16 @@ export default function ClassRosterPage() {
               <p className="text-[11px] text-slate-400">{brandName}</p>
             </div>
           </div>
+          {students.length > 0 && (
+            <button
+              type="button"
+              onClick={exportRosterCSV}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center gap-1 shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Excel CSV</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -381,6 +423,30 @@ export default function ClassRosterPage() {
             placeholder="ابحث باسم الطالب..."
             className="w-full rounded-2xl bg-[#111a2e] border border-[#2a3f66] pr-10 pl-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
           />
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {(
+            [
+              { id: "all", label: `الكل (${students.length})` },
+              { id: "top", label: `متفوق ≥85% (${students.filter((s) => s.avgPct >= 85).length})` },
+              { id: "mid", label: `متوسط (${students.filter((s) => s.avgPct >= 60 && s.avgPct < 85).length})` },
+              { id: "low", label: `يحتاج متابعة (${students.filter((s) => s.avgPct < 60).length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setTierFilter(tab.id)}
+              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black border transition ${
+                tierFilter === tab.id
+                  ? "bg-amber-400 text-slate-950 border-amber-300"
+                  : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {/* Parent Report PNG Preview Drawer */}

@@ -125,6 +125,7 @@ export default function LessonResultsPage() {
   const [manualScore, setManualScore] = useState("10");
   const [manualTotal, setManualTotal] = useState("10");
   const [addingManual, setAddingManual] = useState(false);
+  const [resultSearch, setResultSearch] = useState("");
 
   async function loadResults(isRefresh = false) {
     if (isRefresh) setRefreshing(true);
@@ -187,6 +188,38 @@ export default function LessonResultsPage() {
   });
 
   const topStudents = sortedAttempts.slice(0, 8);
+  const filteredAttempts = sortedAttempts.filter((st) => {
+    const q = resultSearch.trim().toLowerCase();
+    return !q || st.student_name.toLowerCase().includes(q);
+  });
+
+  function exportResultsCSV() {
+    if (sortedAttempts.length === 0) return;
+    const rows = [
+      ["الترتيب", "اسم الطالب", "الدرجة", "الدرجة النهائية", "النسبة المئوية", "تاريخ المحاولة"],
+      ...sortedAttempts.map((st, idx) => {
+        const pct = st.total > 0 ? Math.round((st.score / st.total) * 100) : 0;
+        return [
+          String(idx + 1),
+          `"${st.student_name.replace(/"/g, '""')}"`,
+          String(st.score),
+          String(st.total),
+          `${pct}%`,
+          new Date(st.created_at).toLocaleDateString("ar-EG"),
+        ];
+      }),
+    ];
+    const csv = "\uFEFF" + rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `results_${(lesson?.title || "lesson").replace(/[^\w\u0600-\u06FF-]+/g, "_")}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setToast("تم تصدير كشف الدرجات (Excel CSV) بنجاح!");
+  }
+
   const totalStudents = attempts.length;
   const avgPct =
     totalStudents > 0
@@ -588,16 +621,36 @@ export default function LessonResultsPage() {
 
         {/* Full Attempts List */}
         <section className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 flex flex-col gap-2.5">
-          <h3 className="text-sm font-black text-white">
-            سجل درجات الطلاب ({sortedAttempts.length})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-white">
+              سجل درجات الطلاب ({filteredAttempts.length} / {sortedAttempts.length})
+            </h3>
+            {sortedAttempts.length > 0 && (
+              <button
+                type="button"
+                onClick={exportResultsCSV}
+                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center gap-1"
+              >
+                📊 تصدير Excel CSV
+              </button>
+            )}
+          </div>
+          {sortedAttempts.length > 0 && (
+            <input
+              type="text"
+              value={resultSearch}
+              onChange={(e) => setResultSearch(e.target.value)}
+              placeholder="ابحث باسم الطالب..."
+              className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+            />
+          )}
           {sortedAttempts.length === 0 ? (
             <div className="text-center py-6 text-xs text-slate-400">
               مفيش طلاب حلوا الاختبار لسه — افتح رابط الطلاب وجرّب تحل السؤال كطالب، أو أضف أسماء الأوائل يدوياً من فوق!
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {sortedAttempts.map((st, idx) => {
+              {filteredAttempts.map((st, idx) => {
                 const pct = st.total > 0 ? Math.round((st.score / st.total) * 100) : 0;
                 return (
                   <div
