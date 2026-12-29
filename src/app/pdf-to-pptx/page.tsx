@@ -36,6 +36,7 @@ import {
   RotateCcw,
   Shuffle,
   FileDown,
+  Printer,
 } from "lucide-react";
 
 const DECK_THEMES = [
@@ -559,6 +560,43 @@ export default function PdfToPptxPage() {
     }
   }
 
+  function handlePrintHandout() {
+    if (slides.length === 0) return;
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const cardsHtml = slides
+      .map((sl, idx) => {
+        const sc = (sl.content && typeof sl.content === "object" ? sl.content : {}) as Record<string, unknown>;
+        let body = "";
+        if (Array.isArray(sc.bullets)) {
+          body += "<ul>" + (sc.bullets as string[]).map((b) => `<li>${esc(String(b))}</li>`).join("") + "</ul>";
+        }
+        if (sc.rule) {
+          body += `<div class="rule"><strong>القاعدة:</strong> ${esc(String(sc.rule))}${sc.example ? `<br/><small>مثال: ${esc(String(sc.example))}</small>` : ""}</div>`;
+        }
+        if (Array.isArray(sc.tableRows)) {
+          body += "<table>" + (sc.tableRows as string[][]).map((r, ri) => "<tr>" + r.map((cell) => (ri === 0 ? `<th>${esc(String(cell))}</th>` : `<td>${esc(String(cell))}</td>`)).join("") + "</tr>").join("") + "</table>";
+        }
+        if (sc.quizQ) {
+          const opts = Array.isArray(sc.quizOpts) ? (sc.quizOpts as string[]).map((o, oi) => `<li>${oi + 1}. ${esc(String(o))}</li>`).join("") : "";
+          body += `<p><strong>سؤال:</strong> ${esc(String(sc.quizQ))}</p><ul>${opts}</ul>`;
+        }
+        const notes = sl.speaker_notes?.trim() ? `<div class="notes"><strong>شرح المدرس:</strong> ${esc(sl.speaker_notes.trim())}</div>` : "";
+        return `<section class="card"><div class="meta">شريحة ${idx + 1} • ${esc(LAYOUT_NAMES[sl.layout] || sl.layout)}</div><h2>${esc(sl.title)}</h2>${sl.subtitle ? `<p class="sub">${esc(sl.subtitle)}</p>` : ""}${body}${notes}</section>`;
+      })
+      .join("");
+
+    const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${esc(deckTitle || "ملزمة العرض")}</title><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet"/><style>body{font-family:'Cairo',sans-serif;background:#fff;color:#0f172a;margin:24px;line-height:1.7}header{border-bottom:3px solid #f59e0b;padding-bottom:12px;margin-bottom:18px}h1{margin:0;font-size:24px}h2{margin:6px 0;font-size:17px;color:#0f172a}.meta{font-size:11px;color:#d97706;font-weight:700}.sub{margin:0 0 8px;color:#475569;font-size:13px}.card{border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:14px;page-break-inside:avoid}.rule{background:#fffbeb;border-right:4px solid #f59e0b;padding:8px 12px;border-radius:8px;margin:8px 0}.notes{background:#f8fafc;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:12px;color:#334155}table{width:100%;border-collapse:collapse;margin:8px 0;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:right}th{background:#f1f5f9}footer{text-align:center;font-size:11px;color:#64748b;margin-top:20px}@media print{body{margin:10mm}}</style></head><body><header><h1>${esc(deckTitle || "ملزمة العرض")}</h1><div>${esc(subject)}${grade ? ` • ${esc(grade)}` : ""} — ${esc(brandName)}</div></header>${cardsHtml}<footer>${esc(brandName)} • تم الإنشاء بواسطة أستاذ موشن PRO</footer><script>window.onload=function(){window.print();}</script></body></html>`;
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    } else {
+      setErrMsg("اسمح للمتصفح بفتح النوافذ المنبثقة لطباعة الملزمة.");
+    }
+  }
+
   function handleShuffleStyle() {
     const nextThemeIdx = (DECK_THEMES.findIndex((t) => t.id === themeId) + 1) % DECK_THEMES.length;
     const nextFontIdx = (STUDIO_FONTS.findIndex((f) => f.id === fontId) + 1) % STUDIO_FONTS.length;
@@ -701,7 +739,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v4.0
+                  v4.5
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1061,6 +1099,15 @@ export default function PdfToPptxPage() {
                   >
                     <FileDown className="w-4 h-4" />
                     سكريبت (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintHandout}
+                    className="px-3.5 py-2.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 font-black text-xs flex items-center gap-1.5"
+                    title="طباعة أو حفظ كملزمة A4 PDF"
+                  >
+                    <Printer className="w-4 h-4" />
+                    طباعة A4
                   </button>
                   <button
                     type="button"
@@ -1942,9 +1989,23 @@ export default function PdfToPptxPage() {
                 )}
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 block mb-1">
-                    ملاحظات المذيع (تظهر في PowerPoint Presenter View + صوت الفيديو)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[11px] font-bold text-slate-400">
+                      ملاحظات المذيع (Presenter View + صوت الفيديو)
+                    </label>
+                    {currentSlide.speaker_notes && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(currentSlide.speaker_notes || "");
+                          setOkMsg("تم نسخ ملاحظات المذيع لهذه الشريحة!");
+                        }}
+                        className="text-[10px] font-black text-amber-300 hover:underline flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" /> نسخ النص
+                      </button>
+                    )}
+                  </div>
                   <textarea
                     rows={4}
                     value={currentSlide.speaker_notes || ""}

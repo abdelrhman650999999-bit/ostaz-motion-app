@@ -151,6 +151,7 @@ export default function StudentLessonPage() {
   const [loading, setLoading] = useState(true);
   const [offlineCached, setOfflineCached] = useState(false);
   const [viewMode, setViewMode] = useState<"lesson" | "flashcards">("lesson");
+  const [bookmarkedSlides, setBookmarkedSlides] = useState<number[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(1);
@@ -391,6 +392,33 @@ export default function StudentLessonPage() {
   }
 
   const active = slides[activeIdx];
+  useEffect(() => {
+    if (!code) return;
+    try {
+      const saved = localStorage.getItem(`ostaz_bm_${code}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setBookmarkedSlides(parsed as number[]);
+      }
+    } catch {
+      // ignore
+    }
+  }, [code]);
+
+  function toggleBookmarkSlide(idx: number) {
+    setBookmarkedSlides((prev) => {
+      const next = prev.includes(idx)
+        ? prev.filter((x) => x !== idx)
+        : [...prev, idx].sort((a, b) => a - b);
+      try {
+        localStorage.setItem(`ostaz_bm_${code}`, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+
   const currentCard = flashcards[cardOrder[cardPos] ?? 0];
   const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
@@ -478,13 +506,20 @@ export default function StudentLessonPage() {
                   : "hand"
               }
               transitionMode={
-                lesson.transition_mode === "pan" || lesson.transition_mode === "focus"
+                lesson.transition_mode === "pan" ||
+                lesson.transition_mode === "focus" ||
+                lesson.transition_mode === "wipe" ||
+                lesson.transition_mode === "fade" ||
+                lesson.transition_mode === "flip"
                   ? lesson.transition_mode
                   : "zoom"
               }
               fontId={deckStyle.fontId}
               paletteId={deckStyle.paletteId}
               showSubtitles={deckStyle.showSubtitles}
+              highlightSweep={deckStyle.highlightSweep}
+              kenBurns={deckStyle.kenBurns}
+              showProgressBar={deckStyle.showProgressBar}
               progress={progress}
             />
 
@@ -496,7 +531,7 @@ export default function StudentLessonPage() {
               </span>
               <div className="flex items-center gap-1">
                 <span className="text-[11px] text-slate-400 ml-1">السرعة:</span>
-                {[0.85, 1.0, 1.25].map((r) => (
+                {[0.85, 1.0, 1.25, 1.5].map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -531,9 +566,23 @@ export default function StudentLessonPage() {
               >
                 <ChevronRight className="w-4 h-4" /> السابقة
               </button>
-              <span className="text-xs font-bold text-slate-400">
-                شريحة {activeIdx + 1} من {slides.length}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-400">
+                  شريحة {activeIdx + 1} من {slides.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toggleBookmarkSlide(activeIdx)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black border ${
+                    bookmarkedSlides.includes(activeIdx)
+                      ? "bg-amber-400 text-slate-950 border-amber-300"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                  title="حفظ الشريحة للمراجعة السريعة"
+                >
+                  {bookmarkedSlides.includes(activeIdx) ? "★ محفوظة" : "☆ احفظ"}
+                </button>
+              </div>
               <button
                 onClick={() => {
                   setIsPlaying(false);
@@ -546,6 +595,30 @@ export default function StudentLessonPage() {
                 التالية <ChevronLeft className="w-4 h-4" />
               </button>
             </div>
+
+            {bookmarkedSlides.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap bg-[#111a2e] border border-amber-400/30 rounded-2xl px-3 py-2 text-[11px]">
+                <span className="font-black text-amber-300">★ شرائحك المحفوظة:</span>
+                {bookmarkedSlides.map((bIdx) => (
+                  <button
+                    key={bIdx}
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setActiveIdx(bIdx);
+                      setProgress(1);
+                    }}
+                    className={`px-2 py-0.5 rounded-lg font-black ${
+                      activeIdx === bIdx
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-[#0b1120] text-amber-200 border border-amber-400/30"
+                    }`}
+                  >
+                    #{bIdx + 1}
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
 
