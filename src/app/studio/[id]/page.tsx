@@ -746,6 +746,44 @@ export default function StudioPage() {
     });
   }
 
+  function buildStudentAnnouncementText(fullUrl: string) {
+    const meta = [subject, grade].filter(Boolean).join(" • ");
+    return [
+      `📚 *درس جديد: ${lessonTitle || "درس شرح تفاعلي"}*`,
+      meta ? `📌 ${meta}` : "",
+      "🎬 شاهد الشرح التفاعلي بالسبورة وحل الامتحان واحصل على شهادة التفوق فوراً:",
+      fullUrl,
+      `— ${teacherBrand || "أستاذ موشن PRO"}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  async function handleShareWhatsApp() {
+    await patchLessonSettings({ is_published: true });
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://ostaz-motion-app.vercel.app";
+    const fullUrl = `${origin}/s/${shareCode}`;
+    setShareUrl(fullUrl);
+    const msg = buildStudentAnnouncementText(fullUrl);
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    if (typeof window !== "undefined") {
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+    }
+    setStatusMsg({ text: "تم فتح واتساب برسالة الدرس الجاهزة!" });
+  }
+
+  async function handleCopyWhatsAppAnnouncement() {
+    await patchLessonSettings({ is_published: true });
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://ostaz-motion-app.vercel.app";
+    const fullUrl = `${origin}/s/${shareCode}`;
+    setShareUrl(fullUrl);
+    const msg = buildStudentAnnouncementText(fullUrl);
+    try {
+      await navigator.clipboard?.writeText(msg);
+    } catch {}
+    setStatusMsg({ text: "تم نسخ إعلان الدرس الجاهز لواتساب وتليجرام!" });
+  }
+
   async function saveCurrentSlide() {
     const activeSl = slides[activeIdx];
     if (!activeSl) return;
@@ -1680,6 +1718,14 @@ ${
               <div className="flex items-center justify-between border-b border-[#1e2d4a] pb-3">
                 <div>
                   <h3 className="text-sm font-black text-white">مركز التصدير والمشاركة والـ AI</h3>
+                  <p className="text-[11px] font-bold text-amber-300 mt-0.5">
+                    ⏱️ إجمالي الفيديو: ~{(() => {
+                      const total = slides.reduce((acc, s) => acc + Math.max(3, Number(s.duration) || 6), 0) + (enableBumpers ? 6 : 0);
+                      const m = Math.floor(total / 60);
+                      const s = total % 60;
+                      return m > 0 ? `${m}د ${s}ث` : `${s}ث`;
+                    })()} • {slides.length} شريحة
+                  </p>
                   <p className="text-[11px] text-slate-400">كل أدواتك مرتبة في مكان واحد من غير زحمة</p>
                 </div>
                 <button
@@ -1770,6 +1816,24 @@ ${
                   >
                     <Share2 className="w-3.5 h-3.5 shrink-0" />
                     <span>نسخ رابط الطلاب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleShareWhatsApp(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-green-500/20 border border-green-400/50 text-green-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Share2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>مشاركة واتساب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleCopyWhatsAppAnnouncement(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-[#111a2e] border border-[#2a3f66] text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <ClipboardCopy className="w-3.5 h-3.5 shrink-0" />
+                    <span>نسخ إعلان الدرس</span>
                   </button>
                 </div>
                 {shareCode && (
