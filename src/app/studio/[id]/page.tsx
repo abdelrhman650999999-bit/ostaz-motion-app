@@ -212,6 +212,7 @@ export default function StudioPage() {
   const [carouselLoading, setCarouselLoading] = useState(false);
   const [carouselImages, setCarouselImages] = useState<string[]>([]);
   const [exportDrawerOpen, setExportDrawerOpen] = useState(false);
+  const [rewritingSlideOp, setRewritingSlideOp] = useState<string | null>(null);
   const [examLoading, setExamLoading] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -1033,6 +1034,72 @@ export default function StudioPage() {
   }
 
   // Day 57: Quick +/- 1s duration nudge on active slide
+  async function handleStudioAiRewrite(
+    instruction: "shorten" | "expand" | "compare" | "table" | "quiz"
+  ) {
+    const cur = slides[activeIdx];
+    if (!cur || rewritingSlideOp) return;
+    setRewritingSlideOp(instruction);
+    setStatusMsg({ text: "جاري تطوير الشريحة بالذكاء الاصطناعي..." });
+    try {
+      const res = await fetch("/api/ai/pdf-to-pptx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "rewrite",
+          slide: cur,
+          instruction,
+          dialect,
+          subject,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.slide) {
+        throw new Error(data?.error || "تعذر تطوير الشريحة.");
+      }
+      const updated = data.slide as Record<string, unknown>;
+      const prevContent =
+        cur.content && typeof cur.content === "object"
+          ? (cur.content as Record<string, unknown>)
+          : {};
+      const nextContent =
+        updated.content && typeof updated.content === "object"
+          ? { ...(updated.content as Record<string, unknown>) }
+          : {};
+      // Preserve deckStyle, audioDataUrl, annotations, customImage, stamp
+      if (prevContent.deckStyle) nextContent.deckStyle = prevContent.deckStyle;
+      if (prevContent.audioDataUrl) nextContent.audioDataUrl = prevContent.audioDataUrl;
+      if (prevContent.annotations) nextContent.annotations = prevContent.annotations;
+      if (prevContent.customImage) nextContent.customImage = prevContent.customImage;
+      if (prevContent.stamp) nextContent.stamp = prevContent.stamp;
+
+      setSlides((prev) =>
+        prev.map((s, idx) =>
+          idx === activeIdx
+            ? {
+                ...s,
+                layout: String(updated.layout || s.layout),
+                title: String(updated.title || s.title),
+                subtitle: String(updated.subtitle ?? s.subtitle),
+                speaker_notes: String(updated.speaker_notes ?? s.speaker_notes),
+                duration: Number(updated.duration) || s.duration,
+                content: nextContent,
+              }
+            : s
+        )
+      );
+      setHasUnsavedChanges(true);
+      setStatusMsg({ text: "تم تطوير الشريحة بالذكاء الاصطناعي بنجاح! اضغط حفظ." });
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "تعذر تطوير الشريحة.",
+        isError: true,
+      });
+    } finally {
+      setRewritingSlideOp(null);
+    }
+  }
+
   function autoTimeSlidesFromNotes() {
     if (slides.length === 0) return;
     setSlides((prev) =>
@@ -3068,10 +3135,59 @@ ${seoPack.hashtags.join(" ")}`}
               </div>
             )}
 
+            {/* Pack J (v77): Compact Single-Row Per-Slide AI Magic Bar */}
+            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap py-1">
+              <span className="shrink-0 text-[11px] font-black text-amber-300">✨ AI للشريحة:</span>
+              {(
+                [
+                  { id: "shorten", label: "اختصرها" },
+                  { id: "expand", label: "وسّع الشرح" },
+                  { id: "compare", label: "→ مقارنة" },
+                  { id: "table", label: "→ جدول" },
+                  { id: "quiz", label: "→ سؤال" },
+                ] as const
+              ).map((op) => (
+                <button
+                  key={op.id}
+                  type="button"
+                  disabled={rewritingSlideOp !== null}
+                  onClick={() => handleStudioAiRewrite(op.id)}
+                  className="shrink-0 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 text-[11px] font-black flex items-center gap-1 disabled:opacity-50"
+                >
+                  {rewritingSlideOp === op.id ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : null}
+                  {op.label}
+                </button>
+              ))}
+            </div>
+
             <div>
-              <label className="block text-xs font-bold text-amber-300 mb-1">
-                🎙️ سكريبت المدرس (ملقّن الشريحة)
-              </label>
+              {(() => {
+                const words = (active.speaker_notes || "").trim().split(/\s+/).filter(Boolean).length;
+                const estSec = words > 0 ? Math.max(4, Math.min(18, Math.round(words / 2.2) + 2)) : active.duration || 6;
+                return (
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-xs font-bold text-amber-300">
+                      🎙️ سكريبت المدرس (ملقّن الشريحة)
+                    </label>
+                    <div className="flex items-center gap-1.5 text-[10px] font-black">
+                      <span className="text-slate-400">
+                        {words} كلمة • ~{estSec}ث
+                      </span>
+                      {words > 0 && estSec !== active.duration && (
+                        <button
+                          type="button"
+                          onClick={() => updateActive({ duration: estSec })}
+                          className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300"
+                        >
+                          ضبط {estSec}ث
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
               <textarea
                 rows={3}
                 value={active.speaker_notes || ""}
