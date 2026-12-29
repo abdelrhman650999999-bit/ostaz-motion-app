@@ -690,29 +690,6 @@ export default function PdfToPptxPage() {
     setSelectedIdx(selectedIdx + 1);
   }
 
-  function addBlankSlide() {
-    const fresh: DeckSlide = {
-      id: `pdf-new-${Date.now()}`,
-      order_index: selectedIdx + 1,
-      layout: "bullets",
-      duration: 6,
-      title: "شريحة جديدة",
-      subtitle: "نقطة إضافية أو واجب منزلي",
-      icon: "bulb",
-      speaker_notes: "اشرح النقاط الإضافية هنا.",
-      content: {
-        customIcon: "bulb",
-        bullets: ["النقطة الأولى", "النقطة الثانية", "النقطة الثالثة"],
-      },
-    };
-    setSlides((prev) => {
-      const next = [...prev];
-      next.splice(selectedIdx + 1, 0, fresh);
-      return next.map((s, idx) => ({ ...s, order_index: idx }));
-    });
-    setSelectedIdx(selectedIdx + 1);
-  }
-
   function deleteSlide() {
     if (slides.length <= 1) return;
     setSlides((prev) => prev.filter((_, i) => i !== selectedIdx));
