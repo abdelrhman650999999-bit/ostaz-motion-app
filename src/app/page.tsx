@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { APP_VERSION } from "@/lib/appVersion";
 import {
   Sparkles,
   LogIn,
@@ -81,7 +82,7 @@ export default function AuthPage() {
             </div>
           </div>
           <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-black">
-            v93
+            {APP_VERSION}
           </span>
         </div>
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { APP_VERSION } from "@/lib/appVersion";
 import { LESSON_TEMPLATES, LessonTemplate } from "@/lib/lessonTemplates";
 import {
   Plus,
@@ -532,8 +533,11 @@ export default function DashboardPage() {
               أ
             </div>
             <div>
-              <h1 className="text-sm sm:text-base font-black text-white">
-                أستاذ موشن PRO
+              <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
+                <span>أستاذ موشن PRO</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-[10px] font-black text-amber-300">
+                  {APP_VERSION}
+                </span>
               </h1>
               <p className="text-[11px] text-slate-400">
                 مرحباً، {profile?.full_name || userEmail.split("@")[0] || "أستاذ"}

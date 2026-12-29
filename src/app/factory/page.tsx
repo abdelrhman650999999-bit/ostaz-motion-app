@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { APP_VERSION } from "@/lib/appVersion";
 import {
   ArrowRight,
   Download,
@@ -311,7 +312,7 @@ export default function FactoryPage() {
                 مركز المصنع والنسخ الاحتياطي PRO
               </h1>
               <p className="text-[11px] text-slate-400">
-                أستاذ موشن PRO • مركز الإنتاج السحابي (v74)
+                أستاذ موشن PRO • مركز الإنتاج السحابي ({APP_VERSION})
               </p>
             </div>
           </div>
