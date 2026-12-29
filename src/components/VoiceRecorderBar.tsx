@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Mic, Square, Play, Trash2, CheckCircle2, Volume2 } from "lucide-react";
+import {
+  Mic,
+  Square,
+  Play,
+  Trash2,
+  CheckCircle2,
+  Volume2,
+  Upload,
+  Download,
+} from "lucide-react";
 
 interface VoiceRecorderBarProps {
   slideId: string;
@@ -22,15 +31,32 @@ export default function VoiceRecorderBar({
   const [speakingTTS, setSpeakingTTS] = useState(false);
   const [ttsRate, setTtsRate] = useState<number>(1.0);
   const [elapsed, setElapsed] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const startTimeRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function cleanupMeter() {
+    if (meterTimerRef.current) {
+      clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setMicLevel(0);
+  }
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      cleanupMeter();
       if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
         mediaRecRef.current.stop();
       }
@@ -67,11 +93,41 @@ export default function VoiceRecorderBar({
         recorder = new MediaRecorder(stream);
       }
 
+      // Lightweight live mic level meter (80ms interval for 60fps mobile smoothness)
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const srcNode = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 128;
+          srcNode.connect(analyser);
+          audioCtxRef.current = ctx;
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          meterTimerRef.current = setInterval(() => {
+            analyser.getByteTimeDomainData(dataArr);
+            let sum = 0;
+            for (let i = 0; i < dataArr.length; i++) {
+              const v = (dataArr[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / dataArr.length);
+            setMicLevel(Math.min(100, Math.round(rms * 320)));
+          }, 80);
+        }
+      } catch {
+        // Ignore meter failure if AudioContext is restricted
+      }
+
       chunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
+        cleanupMeter();
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, {
           type: recorder.mimeType || "audio/webm",
@@ -104,16 +160,71 @@ export default function VoiceRecorderBar({
         setElapsed(Math.floor((Date.now() - startTimeRef.current) / 1000));
       }, 250);
     } catch {
+      cleanupMeter();
       setErrMsg("اسمح للمتصفح بالوصول للميكروفون عشان تسجّل صوتك للشريحة.");
     }
   }
 
   function stopRecording() {
     if (timerRef.current) clearInterval(timerRef.current);
+    cleanupMeter();
     setRecording(false);
     if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
       mediaRecRef.current.stop();
     }
+  }
+
+  function handleUploadAudio(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setErrMsg(null);
+    stopTTS();
+    if (file.size > 3.5 * 1024 * 1024) {
+      setErrMsg("حجم الملف الصوتي كبير (الحد الأقصى 3.5 ميجا للشريحة الواحدة).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        setErrMsg("تعذّر قراءة الملف الصوتي.");
+        return;
+      }
+      const probe = new Audio(dataUrl);
+      let settled = false;
+      const finish = (sec: number) => {
+        if (settled) return;
+        settled = true;
+        onRecorded(slideId, dataUrl, Math.max(3, Math.ceil(sec)));
+      };
+      probe.onloadedmetadata = () => {
+        finish(
+          Number.isFinite(probe.duration) && probe.duration > 0
+            ? probe.duration
+            : 6
+        );
+      };
+      probe.onerror = () => finish(6);
+      setTimeout(() => finish(6), 1500);
+    };
+    reader.onerror = () => setErrMsg("تعذّر قراءة الملف الصوتي.");
+    reader.readAsDataURL(file);
+  }
+
+  function handleDownloadAudio() {
+    if (!audioUrl) return;
+    const ext = audioUrl.includes("audio/mp4")
+      ? "m4a"
+      : audioUrl.includes("audio/mpeg")
+      ? "mp3"
+      : audioUrl.includes("audio/wav")
+      ? "wav"
+      : "webm";
+    const a = document.createElement("a");
+    a.href = audioUrl;
+    a.download = `slide_voice_${slideId.slice(0, 6)}.${ext}`;
+    a.click();
   }
 
   function playPreview() {
@@ -163,6 +274,13 @@ export default function VoiceRecorderBar({
 
   return (
     <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col gap-2.5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*"
+        onChange={handleUploadAudio}
+        className="hidden"
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xs font-black text-amber-300">
@@ -200,6 +318,18 @@ export default function VoiceRecorderBar({
           {!recording && (
             <button
               type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 border bg-[#0b1120] text-emerald-300 border-[#2a3f66] hover:border-emerald-400/60"
+              title="رفع ملف صوتي جاهز (MP3 / WAV / M4A)"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>رفع صوت</span>
+            </button>
+          )}
+
+          {!recording && (
+            <button
+              type="button"
               onClick={toggleTTS}
               className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 border ${
                 speakingTTS
@@ -229,6 +359,14 @@ export default function VoiceRecorderBar({
               </button>
               <button
                 type="button"
+                onClick={handleDownloadAudio}
+                className="p-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
+                title="تنزيل ملف الصوت"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => onDeleteAudio(slideId)}
                 className="p-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300"
                 title="حذف الصوت"
@@ -239,6 +377,27 @@ export default function VoiceRecorderBar({
           )}
         </div>
       </div>
+
+      {/* Live Mic Level Meter (only shown while actively recording) */}
+      {recording && (
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-bold text-rose-300 shrink-0">
+            مستوى المايك
+          </span>
+          <div className="flex-1 h-1.5 rounded-full bg-[#0b1120] overflow-hidden border border-[#2a3f66]">
+            <div
+              className={`h-full transition-all duration-75 ${
+                micLevel > 75
+                  ? "bg-rose-500"
+                  : micLevel > 20
+                  ? "bg-emerald-400"
+                  : "bg-amber-400"
+              }`}
+              style={{ width: `${Math.max(4, micLevel)}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Teleprompter reading strip + TTS speed pills */}
       <div
