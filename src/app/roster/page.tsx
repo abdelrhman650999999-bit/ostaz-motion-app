@@ -329,7 +329,7 @@ export default function ClassRosterPage() {
 
   return (
     <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-12">
-      <header className="sticky top-0 z-30 bg-[#0b1120]/95 backdrop-blur border-b border-[#1e2d4a] px-4 py-3">
+      <header className="sticky top-0 z-30 bg-[#0b1120] border-b border-[#1e2d4a] px-4 py-3">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Link

@@ -8,14 +8,77 @@
   --font-amiri: "Amiri", serif;
   --font-almarai: "Almarai", sans-serif;
   --font-changa: "Changa", sans-serif;
+
+  /* OstazMotion PRO Unified Design Tokens (v70) */
+  --om-bg: #0b1120;
+  --om-card: #111a2e;
+  --om-panel: #16233d;
+  --om-border: #1e2d4a;
+  --om-border-strong: #2a3f66;
+  --om-ink: #f8fafc;
+  --om-muted: #94a3b8;
+  --om-gold: #f59e0b;
+  --om-sky: #38bdf8;
+  --om-emerald: #10b981;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
 }
 
 body {
-  background: #0b1120;
-  color: #f8fafc;
+  background: var(--om-bg);
+  color: var(--om-ink);
   font-family: var(--font-cairo);
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
 }
 
 .font-cairo {
   font-family: var(--font-cairo);
+}
+
+/* Eliminate mobile tap delay for snappy Android / Brave responsiveness */
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(251, 191, 36, 0.55);
+  outline-offset: 2px;
+}
+
+/* Clean low-overhead scrollbars */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.45);
+}
+
+/* Performance helpers for long lists on mobile */
+.om-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
 }
