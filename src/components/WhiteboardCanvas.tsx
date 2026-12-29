@@ -51,6 +51,7 @@ interface WhiteboardCanvasProps {
   brandName?: string;
   fontId?: string;
   paletteId?: string;
+  showSubtitles?: boolean;
   drawTool?: DrawToolType;
   drawColor?: string;
   calloutText?: string;
@@ -405,6 +406,7 @@ export default function WhiteboardCanvas({
   brandName = "أستاذ موشن PRO",
   fontId = "cairo",
   paletteId = "auto",
+  showSubtitles = false,
   drawTool = "off",
   drawColor = "#ef4444",
   calloutText = "مهم جداً!",
@@ -1075,6 +1077,43 @@ export default function WhiteboardCanvas({
       renderAnnotationStrokes(ctx, [liveStroke], W, H, 1, fontFamily);
     }
 
+    // Day 24: Burn-In Dynamic Arabic Subtitles from speaker_notes
+    if (showSubtitles && slide.speaker_notes && slide.speaker_notes.trim()) {
+      const words = slide.speaker_notes.trim().split(/\s+/);
+      const chunkSize = aspect === "9:16" ? 7 : 10;
+      const chunks: string[] = [];
+      for (let i = 0; i < words.length; i += chunkSize) {
+        chunks.push(words.slice(i, i + chunkSize).join(" "));
+      }
+      if (chunks.length > 0) {
+        const chunkIdx = Math.min(
+          chunks.length - 1,
+          Math.floor(clamp01(p >= 0.99 ? 0 : p) * chunks.length)
+        );
+        const caption = chunks[chunkIdx];
+        ctx.save();
+        ctx.font = `800 ${aspect === "9:16" ? 36 : 34}px ${fontFamily}`;
+        ctx.direction = "rtl";
+        ctx.textAlign = "center";
+        const maxCapW = W - padX * 2;
+        const capW = Math.min(maxCapW, ctx.measureText(caption).width + 68);
+        const capH = 74;
+        const capX = W / 2 - capW / 2;
+        const capY = H - (aspect === "9:16" ? 170 : 146);
+
+        ctx.fillStyle = "rgba(2, 6, 23, 0.84)";
+        roundRect(ctx, capX, capY, capW, capH, 22);
+        ctx.fill();
+        ctx.strokeStyle = `${pal.accent}99`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(caption, W / 2, capY + 49, capW - 36);
+        ctx.restore();
+      }
+    }
+
     ctx.font = `700 24px ${fontFamily}`;
     ctx.fillStyle = pal.subInk;
     ctx.globalAlpha = 0.6;
@@ -1102,6 +1141,7 @@ export default function WhiteboardCanvas({
     brandName,
     fontId,
     paletteId,
+    showSubtitles,
     liveStroke,
     imgRev,
     slideImgSrc,

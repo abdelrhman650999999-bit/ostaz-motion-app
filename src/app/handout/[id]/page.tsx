@@ -9,13 +9,14 @@ import {
   extractStackedFraction,
   formatScientificText,
 } from "@/lib/formulaFormatter";
-import { ArrowRight, Printer, Loader2, Eye, EyeOff, BookOpen } from "lucide-react";
+import { ArrowRight, Printer, Loader2, Eye, EyeOff, BookOpen, QrCode } from "lucide-react";
 
 interface LessonMeta {
   id: string;
   title: string;
   subject: string;
   grade: string;
+  share_code?: string;
 }
 
 export default function PrintableHandoutPage() {
@@ -29,6 +30,7 @@ export default function PrintableHandoutPage() {
   const [loading, setLoading] = useState(true);
   const [showAnswers, setShowAnswers] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
+  const [showQr, setShowQr] = useState(true);
 
   useEffect(() => {
     async function load() {
@@ -43,7 +45,7 @@ export default function PrintableHandoutPage() {
       const [{ data: ls }, { data: prof }, { data: sl }] = await Promise.all([
         supabase
           .from("lessons")
-          .select("id, title, subject, grade")
+          .select("id, title, subject, grade, share_code")
           .eq("id", lessonId)
           .maybeSingle(),
         supabase
@@ -131,6 +133,18 @@ export default function PrintableHandoutPage() {
             </button>
 
             <button
+              onClick={() => setShowQr((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1 ${
+                showQr
+                  ? "bg-amber-500/20 text-amber-200 border-amber-400"
+                  : "bg-[#16233d] text-slate-200 border-[#2a3f66]"
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              {showQr ? "كود QR: ظاهر" : "كود QR: مخفي"}
+            </button>
+
+            <button
               onClick={() => window.print()}
               className="px-3.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg"
             >
@@ -155,6 +169,26 @@ export default function PrintableHandoutPage() {
             <div>اسم الطالب: ....................................................</div>
             <div>التاريخ / المجموعة: .........................................</div>
           </div>
+
+          {showQr && lesson?.share_code && (
+            <div className="mt-4 pt-3 border-t border-slate-300 flex items-center justify-between gap-4">
+              <div className="text-xs leading-relaxed text-slate-700">
+                <div className="font-black text-slate-900 mb-0.5">
+                  📱 امسح الكود لمشاهدة الشرح بالفيديو وحل الامتحان التفاعلي
+                </div>
+                <div className="text-[11px] font-bold text-slate-500" dir="ltr">
+                  ostaz-motion-app.vercel.app/s/{lesson.share_code}
+                </div>
+              </div>
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=${encodeURIComponent(
+                  `https://ostaz-motion-app.vercel.app/s/${lesson.share_code}`
+                )}`}
+                alt="QR Code"
+                className="w-20 h-20 rounded-lg border border-slate-400 bg-white p-1 shrink-0"
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col gap-5">

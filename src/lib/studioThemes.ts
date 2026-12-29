@@ -116,6 +116,8 @@ export const STUDIO_PALETTES: StudioPaletteOption[] = [
 export interface DeckStyleConfig {
   fontId: string;
   paletteId: string;
+  showSubtitles: boolean;
+  enableBumpers: boolean;
 }
 
 export function getFontOption(fontId?: string): StudioFontOption {
@@ -147,10 +149,17 @@ export function extractDeckStyle(
   slides: Array<{ content?: Record<string, unknown> }>
 ): DeckStyleConfig {
   const first = slides[0]?.content?.deckStyle as
-    | { fontId?: string; paletteId?: string }
+    | {
+        fontId?: string;
+        paletteId?: string;
+        showSubtitles?: boolean;
+        enableBumpers?: boolean;
+      }
     | undefined;
   return {
     fontId: typeof first?.fontId === "string" ? first.fontId : "cairo",
     paletteId: typeof first?.paletteId === "string" ? first.paletteId : "auto",
+    showSubtitles: Boolean(first?.showSubtitles),
+    enableBumpers: first?.enableBumpers !== false,
   };
 }

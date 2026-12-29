@@ -15,6 +15,13 @@ import {
   STUDIO_PALETTES,
   extractDeckStyle,
 } from "@/lib/studioThemes";
+import { renderBumperFrame } from "@/lib/videoBumpers";
+import {
+  SavedMediaAsset,
+  loadMediaLibrary,
+  removeFromMediaLibrary,
+  saveToMediaLibrary,
+} from "@/lib/mediaLibrary";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import { ICON_CATALOG } from "@/lib/strokeIcons";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
@@ -55,6 +62,9 @@ import {
   Square as RectIcon,
   MessageSquarePlus,
   Palette,
+  Subtitles,
+  Clapperboard,
+  FolderOpen,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -137,7 +147,11 @@ export default function StudioPage() {
   const [calloutText, setCalloutText] = useState("مهم جداً!");
   const [fontId, setFontId] = useState("cairo");
   const [paletteId, setPaletteId] = useState("auto");
+  const [showSubtitles, setShowSubtitles] = useState(false);
+  const [enableBumpers, setEnableBumpers] = useState(true);
   const [showStylePanel, setShowStylePanel] = useState(false);
+  const [mediaLibrary, setMediaLibrary] = useState<SavedMediaAsset[]>([]);
+  const [showMediaDrawer, setShowMediaDrawer] = useState(false);
   const [voiceMap, setVoiceMap] = useState<Record<string, string>>({});
 
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
@@ -207,6 +221,9 @@ export default function StudioPage() {
       const ds = extractDeckStyle(loadedSlides);
       setFontId(ds.fontId);
       setPaletteId(ds.paletteId);
+      setShowSubtitles(ds.showSubtitles);
+      setEnableBumpers(ds.enableBumpers);
+      setMediaLibrary(loadMediaLibrary());
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user?.id) {
         const { data: prof } = await supabase
@@ -290,14 +307,30 @@ export default function StudioPage() {
   }
 
   // Day 19: Persist 5 Arabic Fonts + 6 Pro Palettes in slides[0].content.deckStyle (zero DB migration)
-  async function updateDeckStyle(nextFontId: string, nextPaletteId: string) {
-    setFontId(nextFontId);
-    setPaletteId(nextPaletteId);
+  async function updateDeckStyle(patch: {
+    fontId?: string;
+    paletteId?: string;
+    showSubtitles?: boolean;
+    enableBumpers?: boolean;
+  }) {
+    const nextFont = patch.fontId ?? fontId;
+    const nextPal = patch.paletteId ?? paletteId;
+    const nextSub = patch.showSubtitles ?? showSubtitles;
+    const nextBump = patch.enableBumpers ?? enableBumpers;
+    setFontId(nextFont);
+    setPaletteId(nextPal);
+    setShowSubtitles(nextSub);
+    setEnableBumpers(nextBump);
     if (slides.length === 0) return;
     const first = slides[0];
     const nextContent = {
       ...(first.content || {}),
-      deckStyle: { fontId: nextFontId, paletteId: nextPaletteId },
+      deckStyle: {
+        fontId: nextFont,
+        paletteId: nextPal,
+        showSubtitles: nextSub,
+        enableBumpers: nextBump,
+      },
     };
     const copy = [...slides];
     copy[0] = { ...first, content: nextContent };
@@ -372,6 +405,44 @@ export default function StudioPage() {
 
       recorder.start(250);
 
+      // Day 21: Animated Intro Bumper (2.4s, zero background music)
+      const exportCtx2d = canvas.getContext("2d");
+      if (enableBumpers && exportCtx2d && !exportCancelRef.current) {
+        const introDur = 2400;
+        const introStart = performance.now();
+        await new Promise<void>((resolveIntro) => {
+          const tickIntro = (now: number) => {
+            if (exportCancelRef.current) {
+              resolveIntro();
+              return;
+            }
+            const elapsed = now - introStart;
+            const p = Math.min(1, elapsed / introDur);
+            renderBumperFrame({
+              ctx: exportCtx2d,
+              W: canvas.width,
+              H: canvas.height,
+              kind: "intro",
+              progress: p,
+              brandName: teacherBrand,
+              lessonTitle,
+              subject,
+              grade,
+              shareCode,
+              fontId,
+              paletteId,
+            });
+            setExportStatus(`جاري تصدير مقدمة الفيديو (${Math.round(p * 100)}%)...`);
+            if (elapsed >= introDur) {
+              resolveIntro();
+              return;
+            }
+            requestAnimationFrame(tickIntro);
+          };
+          requestAnimationFrame(tickIntro);
+        });
+      }
+
       for (let i = 0; i < slides.length; i++) {
         if (exportCancelRef.current) break;
         const sl = slides[i];
@@ -429,6 +500,43 @@ export default function StudioPage() {
             // already ended
           }
         }
+      }
+
+      // Day 21: Animated Outro Bumper (2.6s, zero background music)
+      if (enableBumpers && exportCtx2d && !exportCancelRef.current) {
+        const outroDur = 2600;
+        const outroStart = performance.now();
+        await new Promise<void>((resolveOutro) => {
+          const tickOutro = (now: number) => {
+            if (exportCancelRef.current) {
+              resolveOutro();
+              return;
+            }
+            const elapsed = now - outroStart;
+            const p = Math.min(1, elapsed / outroDur);
+            renderBumperFrame({
+              ctx: exportCtx2d,
+              W: canvas.width,
+              H: canvas.height,
+              kind: "outro",
+              progress: p,
+              brandName: teacherBrand,
+              lessonTitle,
+              subject,
+              grade,
+              shareCode,
+              fontId,
+              paletteId,
+            });
+            setExportStatus(`جاري تصدير خاتمة الفيديو (${Math.round(p * 100)}%)...`);
+            if (elapsed >= outroDur) {
+              resolveOutro();
+              return;
+            }
+            requestAnimationFrame(tickOutro);
+          };
+          requestAnimationFrame(tickOutro);
+        });
       }
 
       recorder.stop();
@@ -864,8 +972,13 @@ export default function StudioPage() {
         img.src = dataUrl;
       });
       updateContent({ imageDataUrl: compressed });
+      const updatedLib = saveToMediaLibrary(
+        file.name.replace(/\.[^.]+$/, "") || active?.title || "صورة / خريطة",
+        compressed
+      );
+      setMediaLibrary(updatedLib);
       setStatusMsg({
-        text: "تمت إضافة الصورة/الخريطة للشريحة بنجاح! اضغط «حفظ» لتثبيتها على السحابة.",
+        text: "تمت إضافة الصورة وحفظها في مكتبة الصور لإعادة استخدامها في أي درس! اضغط «حفظ».",
         isError: false,
       });
     } catch {
@@ -1164,15 +1277,16 @@ export default function StudioPage() {
               progress={slideProgress}
               fontId={fontId}
               paletteId={paletteId}
+              showSubtitles={showSubtitles}
               drawTool={drawTool}
               drawColor={drawColor}
               calloutText={calloutText}
               onAddAnnotation={handleAddAnnotation}
             />
 
-            {/* Freehand Pen & Highlighter Toolbar */}
+            {/* Freehand Pen, Shapes & Callout Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={() => {
                     setIsPlaying(false);
@@ -1494,7 +1608,7 @@ export default function StudioPage() {
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => updateDeckStyle(f.id, paletteId)}
+                    onClick={() => updateDeckStyle({ fontId: f.id })}
                     className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border ${
                       fontId === f.id
                         ? "bg-sky-500 text-slate-950 border-sky-400"
@@ -1511,7 +1625,7 @@ export default function StudioPage() {
                   <button
                     key={pl.id}
                     type="button"
-                    onClick={() => updateDeckStyle(fontId, pl.id)}
+                    onClick={() => updateDeckStyle({ paletteId: pl.id })}
                     className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border flex items-center gap-1.5 ${
                       paletteId === pl.id
                         ? "bg-amber-500/20 text-amber-200 border-amber-400"
@@ -1525,6 +1639,32 @@ export default function StudioPage() {
                     {pl.label}
                   </button>
                 ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => updateDeckStyle({ showSubtitles: !showSubtitles })}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1.5 ${
+                    showSubtitles
+                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  <Subtitles className="w-3.5 h-3.5" />
+                  {showSubtitles ? "ترجمة الفيديو: مفعّلة ✓" : "تفعيل ترجمة الفيديو (Subtitles)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateDeckStyle({ enableBumpers: !enableBumpers })}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1.5 ${
+                    enableBumpers
+                      ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  <Clapperboard className="w-3.5 h-3.5" />
+                  {enableBumpers ? "مقدمة وخاتمة الفيديو: مفعّلة ✓" : "مقدمة وخاتمة الفيديو: مغلقة"}
+                </button>
               </div>
             </div>
           )}
@@ -1677,6 +1817,21 @@ export default function StudioPage() {
                 {active.content?.imageDataUrl ? "تغيير الصورة/الخريطة" : "إضافة صورة / خريطة"}
               </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setMediaLibrary(loadMediaLibrary());
+                  setShowMediaDrawer((v) => !v);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 ${
+                  showMediaDrawer
+                    ? "bg-amber-500 text-slate-950 border-amber-400"
+                    : "bg-[#111a2e] border-[#2a3f66] text-amber-300"
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" /> مكتبة الصور ({mediaLibrary.length})
+              </button>
+
               {typeof active.content?.imageDataUrl === "string" &&
                 active.content.imageDataUrl && (
                   <button
@@ -1688,6 +1843,65 @@ export default function StudioPage() {
                   </button>
                 )}
             </div>
+
+            {showMediaDrawer && (
+              <div className="rounded-2xl bg-[#0b1120] border border-amber-500/40 p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-black text-amber-300">
+                    📚 مكتبة الصور والخرائط المحفوظة (اضغط لاختيارها فوراً)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowMediaDrawer(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {mediaLibrary.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">
+                    لم تحفظ أي صور بعد — أي صورة أو خريطة ترفعها ستُحفظ هنا تلقائياً لتستخدمها في أي درس آخر بضغطة واحدة!
+                  </p>
+                ) : (
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {mediaLibrary.map((asset) => (
+                      <div
+                        key={asset.id}
+                        className="shrink-0 w-28 rounded-xl bg-[#111a2e] border border-[#2a3f66] p-1.5 flex flex-col gap-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateContent({ imageDataUrl: asset.dataUrl });
+                            setShowMediaDrawer(false);
+                            setStatusMsg({
+                              text: `تمت إضافة «${asset.name}» من مكتبتك بنجاح! اضغط «حفظ».`,
+                            });
+                          }}
+                          className="w-full"
+                        >
+                          <img
+                            src={asset.dataUrl}
+                            alt={asset.name}
+                            className="w-full h-16 object-contain rounded-lg bg-white p-0.5"
+                          />
+                          <div className="text-[10px] font-bold text-slate-200 truncate mt-1">
+                            {asset.name}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMediaLibrary(removeFromMediaLibrary(asset.id))}
+                          className="text-[10px] text-rose-400 font-bold"
+                        >
+                          حذف
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-bold text-slate-300 mb-1">

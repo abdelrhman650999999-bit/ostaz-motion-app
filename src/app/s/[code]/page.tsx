@@ -19,6 +19,7 @@ import {
   RotateCw,
   Shuffle,
   Film,
+  Timer,
 } from "lucide-react";
 
 interface PublicLesson {
@@ -152,8 +153,19 @@ export default function StudentLessonPage() {
   // Interactive Quiz State
   const [studentName, setStudentName] = useState("");
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [submitted, setSubmitted] = useState<{ score: number; total: number } | null>(null);
+  const [submitted, setSubmitted] = useState<{
+    score: number;
+    total: number;
+    elapsedSec?: number;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Day 23: Timed Exam Mode State
+  const [timedMode, setTimedMode] = useState(false);
+  const [secPerQ, setSecPerQ] = useState(45);
+  const [examStarted, setExamStarted] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [totalExamSec, setTotalExamSec] = useState(0);
 
   useEffect(() => {
     async function load() {
@@ -237,9 +249,10 @@ export default function StudentLessonPage() {
 
   const quizSlides = slides.filter((s) => s.layout === "quiz");
 
-  async function handleSubmitQuiz(e: React.FormEvent) {
-    e.preventDefault();
-    if (!lesson || !studentName.trim() || quizSlides.length === 0) return;
+  async function submitQuizInternal(autoFromTimer = false) {
+    if (!lesson || quizSlides.length === 0 || submitting || submitted) return;
+    const finalName = studentName.trim() || (autoFromTimer ? "طالب مجتهد" : "");
+    if (!finalName) return;
     setSubmitting(true);
     let score = 0;
     for (const qs of quizSlides) {
@@ -249,13 +262,45 @@ export default function StudentLessonPage() {
 
     await supabase.from("quiz_attempts").insert({
       lesson_id: lesson.id,
-      student_name: studentName.trim(),
+      student_name: finalName,
       score,
       total: quizSlides.length,
     });
 
-    setSubmitted({ score, total: quizSlides.length });
+    const elapsedSec =
+      timedMode && totalExamSec > 0 ? Math.max(1, totalExamSec - timeLeft) : undefined;
+    setExamStarted(false);
+    setSubmitted({ score, total: quizSlides.length, elapsedSec });
     setSubmitting(false);
+  }
+
+  async function handleSubmitQuiz(e: React.FormEvent) {
+    e.preventDefault();
+    await submitQuizInternal(false);
+  }
+
+  // Countdown tick for Day 23 Timed Exam Mode
+  useEffect(() => {
+    if (!timedMode || !examStarted || submitted) return;
+    if (timeLeft <= 0) {
+      submitQuizInternal(true);
+      return;
+    }
+    const t = setTimeout(() => setTimeLeft((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [timedMode, examStarted, timeLeft, submitted]);
+
+  function startTimedExam() {
+    const total = Math.max(30, quizSlides.length * secPerQ);
+    setTotalExamSec(total);
+    setTimeLeft(total);
+    setExamStarted(true);
+  }
+
+  function formatMMSS(sec: number) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
   function shareWhatsAppResult() {
@@ -387,6 +432,7 @@ export default function StudentLessonPage() {
               }
               fontId={deckStyle.fontId}
               paletteId={deckStyle.paletteId}
+              showSubtitles={deckStyle.showSubtitles}
               progress={progress}
             />
 
@@ -555,9 +601,86 @@ export default function StudentLessonPage() {
         {/* Interactive Student Quiz & Honor Roll Card */}
         {quizSlides.length > 0 && (
           <section className="bg-[#111a2e] border border-amber-500/30 rounded-3xl p-4 sm:p-5 flex flex-col gap-4 mt-2">
-            <h2 className="text-sm sm:text-base font-black text-amber-400 flex items-center gap-1.5">
-              <Trophy className="w-5 h-5" /> اختبر نفسك وسجّل اسمك في لوحة الشرف
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-black text-amber-400 flex items-center gap-1.5">
+                <Trophy className="w-5 h-5" /> اختبر نفسك وسجّل اسمك في لوحة الشرف
+              </h2>
+              {!submitted && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimedMode((v) => !v);
+                    setExamStarted(false);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black border flex items-center gap-1 ${
+                    timedMode
+                      ? "bg-rose-500/20 border-rose-400 text-rose-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  <Timer className="w-3.5 h-3.5" />
+                  {timedMode ? "وضع الامتحان المؤقّت: مفعّل" : "تفعيل عدّاد الوقت ⏱️"}
+                </button>
+              )}
+            </div>
+
+            {timedMode && !submitted && !examStarted && (
+              <div className="rounded-2xl bg-[#0b1120] border border-rose-500/40 p-4 flex flex-col gap-3 text-center">
+                <div className="text-xs font-bold text-slate-200">
+                  اختر زمن كل سؤال وابدأ التحدي ({quizSlides.length} أسئلة):
+                </div>
+                <div className="flex items-center justify-center gap-2">
+                  {[30, 45, 60].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setSecPerQ(s)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black border ${
+                        secPerQ === s
+                          ? "bg-amber-500 text-slate-950 border-amber-400"
+                          : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+                      }`}
+                    >
+                      {s} ث/سؤال
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={startTimedExam}
+                  className="py-2.5 rounded-xl bg-rose-500 text-white font-black text-xs"
+                >
+                  🚀 ابدأ الامتحان المؤقّت ({formatMMSS(quizSlides.length * secPerQ)})
+                </button>
+              </div>
+            )}
+
+            {timedMode && examStarted && !submitted && (
+              <div className="sticky top-2 z-20 rounded-2xl bg-[#0b1120]/95 border border-rose-500/60 px-4 py-2.5 flex items-center justify-between gap-3 shadow-lg">
+                <span className="text-xs font-black text-rose-300 flex items-center gap-1.5">
+                  <Timer className="w-4 h-4 animate-pulse" /> الوقت المتبقي
+                </span>
+                <div className="flex-1 h-2 bg-[#16233d] rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      timeLeft / Math.max(1, totalExamSec) < 0.2
+                        ? "bg-rose-500"
+                        : "bg-amber-400"
+                    }`}
+                    style={{
+                      width: `${Math.round((timeLeft / Math.max(1, totalExamSec)) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <span
+                  className={`text-sm font-black tabular-nums ${
+                    timeLeft <= 15 ? "text-rose-400 animate-pulse" : "text-amber-300"
+                  }`}
+                >
+                  {formatMMSS(timeLeft)}
+                </span>
+              </div>
+            )}
 
             {submitted ? (
               <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/40 p-5 text-center flex flex-col items-center gap-3">
@@ -568,6 +691,11 @@ export default function StudentLessonPage() {
                 <div className="text-2xl font-black text-amber-400">
                   درجتك: {submitted.score} / {submitted.total}
                 </div>
+                {typeof submitted.elapsedSec === "number" && (
+                  <div className="text-xs font-bold text-sky-300">
+                    ⏱️ الزمن المستغرق: {formatMMSS(submitted.elapsedSec)}
+                  </div>
+                )}
                 <button
                   onClick={shareWhatsAppResult}
                   className="px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs flex items-center gap-1.5"
@@ -575,7 +703,7 @@ export default function StudentLessonPage() {
                   <Share2 className="w-4 h-4" /> مشاركة النتيجة على واتساب
                 </button>
               </div>
-            ) : (
+            ) : !timedMode || examStarted ? (
               <form onSubmit={handleSubmitQuiz} className="flex flex-col gap-4">
                 <input
                   type="text"
@@ -628,7 +756,7 @@ export default function StudentLessonPage() {
                   {submitting ? "جاري التصحيح..." : "تصحيح الإجابات وظهور الدرجة"}
                 </button>
               </form>
-            )}
+            ) : null}
           </section>
         )}
       </main>
