@@ -8,6 +8,8 @@ import { exportLessonToPPTX } from "@/lib/pptxExport";
 import { renderCarouselSlidePNG } from "@/lib/carouselExport";
 import { STUDIO_FONTS } from "@/lib/studioThemes";
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
+
+type DeckSlide = CanvasSlide & { icon?: string };
 import {
   ArrowRight,
   ArrowLeft,
@@ -192,7 +194,7 @@ export default function PdfToPptxPage() {
 
   const [deckTitle, setDeckTitle] = useState("");
   const [deckSummary, setDeckSummary] = useState("");
-  const [slides, setSlides] = useState<CanvasSlide[]>([]);
+  const [slides, setSlides] = useState<DeckSlide[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
   const activeTheme = DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
@@ -277,7 +279,23 @@ export default function PdfToPptxPage() {
       if (rawSlides.length === 0) throw new Error("لم يتم توليد شرائح من الملف.");
       setDeckTitle(String(data.deckTitle || pdfFile.name.replace(/\.pdf$/i, "")));
       setDeckSummary(String(data.summary || ""));
-      setSlides(rawSlides as CanvasSlide[]);
+      setSlides(
+        rawSlides.map((s: Record<string, unknown>, idx: number) => ({
+          ...(s as unknown as DeckSlide),
+          id: String(s?.id || `pdf-slide-${Date.now()}-${idx}`),
+          order_index: idx,
+          layout: String(s?.layout || (idx === 0 ? "cover" : "bullets")),
+          duration: Number(s?.duration) || (idx === 0 ? 5 : 7),
+          title: String(s?.title || `شريحة ${idx + 1}`),
+          subtitle: String(s?.subtitle || ""),
+          speaker_notes: String(s?.speaker_notes || ""),
+          icon: s?.icon ? String(s.icon) : "bulb",
+          content:
+            s?.content && typeof s.content === "object"
+              ? (s.content as Record<string, unknown>)
+              : {},
+        }))
+      );
       setSelectedIdx(0);
       setOkMsg(`تم تحليل الـ PDF وبناء عرض مبهر من ${rawSlides.length} شريحة بنجاح!`);
     } catch (err: unknown) {
@@ -312,7 +330,7 @@ export default function PdfToPptxPage() {
       if (!res.ok) throw new Error(data?.error || "تعذر تعديل الشريحة بالـ AI.");
       if (data?.slide) {
         setSlides((prev) =>
-          prev.map((s, i) => (i === selectedIdx ? (data.slide as CanvasSlide) : s))
+          prev.map((s, i) => (i === selectedIdx ? { ...(data.slide as DeckSlide), id: s.id, order_index: s.order_index } : s))
         );
         setOkMsg("تم تطوير الشريحة الحالية بالذكاء الاصطناعي!");
       }
@@ -443,7 +461,7 @@ export default function PdfToPptxPage() {
     }
   }
 
-  function updateSelected(patch: Partial<CanvasSlide>) {
+  function updateSelected(patch: Partial<DeckSlide>) {
     setSlides((prev) =>
       prev.map((s, i) => (i === selectedIdx ? { ...s, ...patch } : s))
     );
@@ -482,7 +500,7 @@ export default function PdfToPptxPage() {
 
   function duplicateSlide() {
     if (!currentSlide) return;
-    const copy = JSON.parse(JSON.stringify(currentSlide)) as CanvasSlide;
+    const copy: DeckSlide = { ...(JSON.parse(JSON.stringify(currentSlide)) as DeckSlide), id: `pdf-copy-${Date.now()}` };
     setSlides((prev) => {
       const next = [...prev];
       next.splice(selectedIdx + 1, 0, copy);
@@ -498,7 +516,9 @@ export default function PdfToPptxPage() {
   }
 
   function addBlankSlide() {
-    const blank: CanvasSlide = {
+    const blank: DeckSlide = {
+      id: `pdf-blank-${Date.now()}`,
+      order_index: selectedIdx + 1,
       layout: "bullets",
       duration: 6,
       title: "عنوان الشريحة الجديدة",
@@ -1349,7 +1369,7 @@ export default function PdfToPptxPage() {
                     value={currentSlide.layout}
                     onChange={(e) =>
                       updateSelected({
-                        layout: e.target.value as CanvasSlide["layout"],
+                        layout: e.target.value,
                       })
                     }
                     className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1 text-[11px] text-white font-bold"

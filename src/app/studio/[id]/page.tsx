@@ -211,6 +211,7 @@ export default function StudioPage() {
   const [pptxLoading, setPptxLoading] = useState(false);
   const [carouselLoading, setCarouselLoading] = useState(false);
   const [carouselImages, setCarouselImages] = useState<string[]>([]);
+  const [exportDrawerOpen, setExportDrawerOpen] = useState(false);
   const [examLoading, setExamLoading] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -1335,7 +1336,7 @@ export default function StudioPage() {
         className="hidden"
       />
 
-      <header className="sticky top-0 z-30 bg-[#0b1120]/95 backdrop-blur border-b border-[#1e2d4a] px-3 py-2.5">
+      <header className="sticky top-0 z-30 bg-[#0b1120] border-b border-[#1e2d4a] px-3 py-2.5">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Link
@@ -1410,8 +1411,8 @@ export default function StudioPage() {
           </div>
         )}
 
-        {/* Day 6–7: Export, Student Share & Honor Roll Action Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {/* De-Cluttered 1-Row Quick Action Bar + Organized Export Drawer */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             onClick={exporting ? () => { exportCancelRef.current = true; } : exportLessonVideo}
             className={`py-2.5 px-2 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 border shadow ${
@@ -1425,12 +1426,12 @@ export default function StudioPage() {
           </button>
 
           <button
-            onClick={exportSlidePNG}
-            disabled={exporting}
-            className="py-2.5 px-2 rounded-2xl bg-[#111a2e] border border-[#2a3f66] text-sky-300 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+            type="button"
+            onClick={() => setExportDrawerOpen(true)}
+            className="py-2.5 px-2 rounded-2xl bg-[#111a2e] hover:bg-[#16233d] border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-1.5 shadow"
           >
-            <ImageDown className="w-4 h-4 shrink-0" />
-            <span>صورة PNG</span>
+            <LayoutGrid className="w-4 h-4 shrink-0" />
+            <span>التصدير والمشاركة</span>
           </button>
 
           <button
@@ -1441,113 +1442,165 @@ export default function StudioPage() {
             <Share2 className="w-4 h-4 shrink-0" />
             <span>رابط الطلاب</span>
           </button>
-
-          <Link
-            href={`/results/${lessonId}`}
-            className="py-2.5 px-2 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5"
-          >
-            <Trophy className="w-4 h-4 shrink-0" />
-            <span>نتائج ولوحة الشرف</span>
-          </Link>
-
-          <Link
-            href={`/handout/${lessonId}`}
-            className="col-span-2 sm:col-span-1 py-2.5 px-2 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 text-indigo-200 font-black text-xs flex items-center justify-center gap-1.5"
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span>ملزمة A4 PDF</span>
-          </Link>
         </div>
 
-        {/* Days 12–14: Pro Factory Export Row (PPTX + Carousel PNG + AI 5-Q Exam) */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={handleExportPPTX}
-            disabled={pptxLoading || exporting}
-            className="py-2 px-2 rounded-2xl bg-orange-500/15 border border-orange-400/40 text-orange-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+        {/* Organized Bottom Sheet Drawer for All Export, Share & AI Marketing Tools */}
+        {exportDrawerOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setExportDrawerOpen(false)}
           >
-            {pptxLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Presentation className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>باوربوينت PPTX</span>
-          </button>
+            <div
+              className="w-full sm:max-w-lg bg-[#0f172a] border-t sm:border border-[#2a3f66] rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 flex flex-col gap-4 max-h-[85vh] overflow-y-auto shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-[#1e2d4a] pb-3">
+                <div>
+                  <h3 className="text-sm font-black text-white">مركز التصدير والمشاركة والـ AI</h3>
+                  <p className="text-[11px] text-slate-400">كل أدواتك مرتبة في مكان واحد من غير زحمة</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExportDrawerOpen(false)}
+                  className="p-2 rounded-xl bg-[#16233d] text-slate-300 hover:text-white"
+                  title="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleExportCarousel}
-            disabled={carouselLoading || exporting}
-            className="py-2 px-2 rounded-2xl bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            {carouselLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>صور كاروسيل</span>
-          </button>
+              {/* Group 1: Files & Decks */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-black text-amber-300">ملفات وعروض جاهزة</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleExportPPTX(); }}
+                    disabled={pptxLoading || exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-orange-500/15 border border-orange-400/40 text-orange-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    {pptxLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Presentation className="w-3.5 h-3.5 shrink-0" />}
+                    <span>باوربوينت PPTX</span>
+                  </button>
+                  <Link
+                    href={`/handout/${lessonId}`}
+                    onClick={() => setExportDrawerOpen(false)}
+                    className="py-2.5 px-3 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 text-indigo-200 font-black text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>ملزمة A4 PDF</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleExportCarousel(); }}
+                    disabled={carouselLoading || exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    {carouselLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LayoutGrid className="w-3.5 h-3.5 shrink-0" />}
+                    <span>صور كاروسيل</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); exportSlidePNG(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-[#111a2e] border border-[#2a3f66] text-sky-300 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <ImageDown className="w-3.5 h-3.5 shrink-0" />
+                    <span>صورة الشريحة PNG</span>
+                  </button>
+                </div>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleGenerateAIExam}
-            disabled={examLoading || exporting}
-            className="py-2 px-2 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            {examLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <ListChecks className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>امتحان 5 أسئلة AI</span>
-          </button>
-        </div>
+              {/* Group 2: Students & Sharing */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-black text-emerald-300">الطلاب والمشاركة</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href={`/results/${lessonId}`}
+                    onClick={() => setExportDrawerOpen(false)}
+                    className="py-2.5 px-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Trophy className="w-3.5 h-3.5 shrink-0" />
+                    <span>نتائج ولوحة الشرف</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleShareStudentLink(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Share2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>نسخ رابط الطلاب</span>
+                  </button>
+                </div>
+                {shareCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportDrawerOpen(false);
+                      const link = `${window.location.origin}/s/${shareCode}`;
+                      const txt = `📚 درس جديد جاهز للمذاكرة والامتحان!
 
-        {/* Days 32 & 35: Factory Publishing Row (Thumbnails + AI YouTube SEO Pack) */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => handleGenerateThumbnail("youtube")}
-            disabled={thumbLoading || exporting}
-            className="py-2 px-2 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-50"
-          >
-            <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>مصغرة يوتيوب</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleGenerateThumbnail("reels")}
-            disabled={thumbLoading || exporting}
-            className="py-2 px-2 rounded-2xl bg-pink-500/15 border border-pink-400/40 text-pink-200 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-50"
-          >
-            <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>غلاف ريلز</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleGenerateSeoPack}
-            disabled={seoLoading || exporting}
-            className="py-2 px-2 rounded-2xl bg-red-500/15 border border-red-400/40 text-red-200 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-50"
-          >
-            {seoLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Youtube className="w-3.5 h-3.5 shrink-0" />}
-            <span>باقة يوتيوب AI</span>
-          </button>
-        </div>
+العنوان: ${lessonTitle}
+المادة: ${subject}${grade ? ` • ${grade}` : ""}
 
-        {/* Day 54: 1-Tap WhatsApp Lesson Invite for Students */}
-        {shareCode && (
-          <button
-            type="button"
-            onClick={() => {
-              const link = `${window.location.origin}/s/${shareCode}`;
-              const txt = `📚 درس جديد جاهز للمذاكرة والامتحان!\n\nالعنوان: ${lessonTitle}\nالمادة: ${subject}${grade ? ` • ${grade}` : ""}\n\n🎬 شاهد الشرح التفاعلي وحل الامتحان واحصل على شهادة التقدير فوراً من هنا:\n${link}\n\n— ${teacherBrand || "أستاذ موشن PRO"}`;
-              window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
-            }}
-            className="w-full py-2 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5"
-          >
-            📲 إرسال رابط الدرس والامتحان للطلاب على واتساب
-          </button>
+🎬 شاهد الشرح التفاعلي وحل الامتحان واحصل على شهادة التقدير فوراً من هنا:
+${link}
+
+— ${teacherBrand || "أستاذ موشن PRO"}`;
+                      window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
+                    }}
+                    className="w-full py-2.5 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5"
+                  >
+                    📲 إرسال رابط الدرس والامتحان للطلاب على واتساب
+                  </button>
+                )}
+              </div>
+
+              {/* Group 3: AI & Publishing */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-black text-sky-300">أدوات الذكاء الاصطناعي والنشر</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleGenerateAIExam(); }}
+                    disabled={examLoading || exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    {examLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListChecks className="w-3.5 h-3.5 shrink-0" />}
+                    <span>امتحان 5 أسئلة AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleGenerateSeoPack(); }}
+                    disabled={seoLoading || exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-red-500/15 border border-red-400/40 text-red-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    {seoLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Youtube className="w-3.5 h-3.5 shrink-0" />}
+                    <span>باقة يوتيوب AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleGenerateThumbnail("youtube"); }}
+                    disabled={thumbLoading || exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>مصغرة يوتيوب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleGenerateThumbnail("reels"); }}
+                    disabled={thumbLoading || exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-pink-500/15 border border-pink-400/40 text-pink-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>غلاف ريلز</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         {thumbPreview && (

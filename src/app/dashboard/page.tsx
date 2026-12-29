@@ -70,6 +70,7 @@ export default function DashboardPage() {
   const [seriesMsg, setSeriesMsg] = useState<string | null>(null);
   // Day 58: Group lessons by subject series toggle
   const [groupBySubject, setGroupBySubject] = useState(false);
+  const [dashTab, setDashTab] = useState<"lessons" | "templates" | "brand">("lessons");
 
   async function loadData() {
     const {
@@ -465,7 +466,7 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-12">
-      <header className="sticky top-0 z-30 bg-[#0b1120]/95 backdrop-blur border-b border-[#1e2d4a] px-4 py-3">
+      <header className="sticky top-0 z-30 bg-[#0b1120] border-b border-[#1e2d4a] px-4 py-3">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 font-black text-xl">
@@ -522,7 +523,46 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-6 flex flex-col gap-6">
+      <main className="max-w-5xl mx-auto px-4 pt-4 flex flex-col gap-4">
+        {/* Clean 3-Tab Segmented Switcher (De-Clutter Pass) */}
+        <div className="grid grid-cols-3 gap-1.5 bg-[#111a2e] border border-[#1e2d4a] p-1 rounded-2xl">
+          <button
+            type="button"
+            onClick={() => setDashTab("lessons")}
+            className={`py-2 px-2 rounded-xl text-xs font-black transition ${
+              dashTab === "lessons"
+                ? "bg-amber-400 text-slate-950 shadow"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            دروسي ({lessons.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setDashTab("templates")}
+            className={`py-2 px-2 rounded-xl text-xs font-black transition ${
+              dashTab === "templates"
+                ? "bg-purple-500 text-white shadow"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            قوالب وسلسلة AI
+          </button>
+          <button
+            type="button"
+            onClick={() => setDashTab("brand")}
+            className={`py-2 px-2 rounded-xl text-xs font-black transition ${
+              dashTab === "brand"
+                ? "bg-sky-500 text-slate-950 shadow"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            الهوية
+          </button>
+        </div>
+
+        {dashTab === "lessons" && (
+          <>
         <form
           onSubmit={handleCreateLesson}
           className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 sm:p-5 flex flex-col gap-3"
@@ -604,6 +644,11 @@ export default function DashboardPage() {
         </Link>
 
 
+          </>
+        )}
+
+        {dashTab === "templates" && (
+          <>
         {/* Day 36: Long-Text-to-Series Splitter */}
         <section className="bg-[#111a2e] border border-purple-500/35 rounded-3xl p-4 flex flex-col gap-3">
           <button
@@ -702,6 +747,10 @@ export default function DashboardPage() {
           </div>
         </section>
 
+          </>
+        )}
+
+        {dashTab === "brand" && (
         {/* Day 10: Custom Teacher Branding & Watermark Bar */}
         <form
           onSubmit={handleSaveBrand}
@@ -727,6 +776,9 @@ export default function DashboardPage() {
           </button>
         </form>
 
+        )}
+
+        {dashTab === "lessons" && (
         <section>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 className="text-sm font-extrabold text-slate-300 flex items-center gap-1.5">
@@ -887,6 +939,7 @@ export default function DashboardPage() {
             </div>
           )}
         </section>
+        )}
       </main>
     </div>
   );

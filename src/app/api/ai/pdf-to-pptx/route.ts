@@ -307,7 +307,7 @@ ${toneInstruction}
       );
     }
 
-    const slides = rawSlides.map((s, idx) =>
+    const slides = rawSlides.map((s: unknown, idx: number) =>
       normalizeSlide((s || {}) as Record<string, unknown>, idx)
     );
 
