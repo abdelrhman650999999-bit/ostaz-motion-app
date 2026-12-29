@@ -118,6 +118,10 @@ export interface DeckStyleConfig {
   paletteId: string;
   showSubtitles: boolean;
   enableBumpers: boolean;
+  highlightSweep: boolean;
+  kenBurns: boolean;
+  showProgressBar: boolean;
+  sfxEnabled: boolean;
 }
 
 export function getFontOption(fontId?: string): StudioFontOption {
@@ -154,6 +158,10 @@ export function extractDeckStyle(
         paletteId?: string;
         showSubtitles?: boolean;
         enableBumpers?: boolean;
+        highlightSweep?: boolean;
+        kenBurns?: boolean;
+        showProgressBar?: boolean;
+        sfxEnabled?: boolean;
       }
     | undefined;
   return {
@@ -161,5 +169,9 @@ export function extractDeckStyle(
     paletteId: typeof first?.paletteId === "string" ? first.paletteId : "auto",
     showSubtitles: Boolean(first?.showSubtitles),
     enableBumpers: first?.enableBumpers !== false,
+    highlightSweep: first?.highlightSweep !== false,
+    kenBurns: first?.kenBurns !== false,
+    showProgressBar: first?.showProgressBar !== false,
+    sfxEnabled: first?.sfxEnabled !== false,
   };
 }

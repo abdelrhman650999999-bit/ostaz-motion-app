@@ -271,6 +271,10 @@ export default function StudioPage() {
       setPaletteId(ds.paletteId);
       setShowSubtitles(ds.showSubtitles);
       setEnableBumpers(ds.enableBumpers);
+      setHighlightSweep(ds.highlightSweep);
+      setKenBurns(ds.kenBurns);
+      setShowProgressBar(ds.showProgressBar);
+      setSfxEnabled(ds.sfxEnabled);
       setMediaLibrary(loadMediaLibrary());
       setBrandProfiles(loadBrandProfiles());
       const { data: { session } } = await supabase.auth.getSession();
@@ -371,15 +375,27 @@ export default function StudioPage() {
     paletteId?: string;
     showSubtitles?: boolean;
     enableBumpers?: boolean;
+    highlightSweep?: boolean;
+    kenBurns?: boolean;
+    showProgressBar?: boolean;
+    sfxEnabled?: boolean;
   }) {
     const nextFont = patch.fontId ?? fontId;
     const nextPal = patch.paletteId ?? paletteId;
     const nextSub = patch.showSubtitles ?? showSubtitles;
     const nextBump = patch.enableBumpers ?? enableBumpers;
+    const nextHl = patch.highlightSweep ?? highlightSweep;
+    const nextKb = patch.kenBurns ?? kenBurns;
+    const nextPb = patch.showProgressBar ?? showProgressBar;
+    const nextSfx = patch.sfxEnabled ?? sfxEnabled;
     setFontId(nextFont);
     setPaletteId(nextPal);
     setShowSubtitles(nextSub);
     setEnableBumpers(nextBump);
+    setHighlightSweep(nextHl);
+    setKenBurns(nextKb);
+    setShowProgressBar(nextPb);
+    setSfxEnabled(nextSfx);
     if (slides.length === 0) return;
     const first = slides[0];
     const nextContent = {
@@ -389,6 +405,10 @@ export default function StudioPage() {
         paletteId: nextPal,
         showSubtitles: nextSub,
         enableBumpers: nextBump,
+        highlightSweep: nextHl,
+        kenBurns: nextKb,
+        showProgressBar: nextPb,
+        sfxEnabled: nextSfx,
       },
     };
     const copy = [...slides];
@@ -584,6 +604,11 @@ export default function StudioPage() {
           }
         }
 
+        if (sfxEnabled) {
+          playWhooshSfx(exportAudioCtx, audioDest);
+        }
+        const hasStamp = Boolean(sl.content?.stamp && sl.content.stamp !== "none");
+        let stampPlayed = false;
         const start = performance.now();
         let lastTick = 0;
         await new Promise<void>((resolveSlide) => {
@@ -598,6 +623,10 @@ export default function StudioPage() {
             const overall = Math.round(((i + p) / slides.length) * 100);
             setExportStatus(`جاري تصدير الفيديو... شريحة ${i + 1}/${slides.length} (${overall}%)`);
 
+            if (sfxEnabled && hasStamp && !stampPlayed && p >= 0.30) {
+              stampPlayed = true;
+              playStampSfx(exportAudioCtx, audioDest);
+            }
             if (sfxEnabled && !vUrl && pointerMode === "hand" && p < 0.85 && now - lastTick > 140) {
               lastTick = now;
               playMarkerTick(exportAudioCtx, surface === "chalkboard", audioDest);
@@ -2158,7 +2187,7 @@ ${seoPack.hashtags.join(" ")}`}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setHighlightSweep((v) => !v)}
+                  onClick={() => updateDeckStyle({ highlightSweep: !highlightSweep })}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
                     highlightSweep
                       ? "bg-yellow-500/20 border-yellow-400 text-yellow-200"
@@ -2169,7 +2198,7 @@ ${seoPack.hashtags.join(" ")}`}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setKenBurns((v) => !v)}
+                  onClick={() => updateDeckStyle({ kenBurns: !kenBurns })}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
                     kenBurns
                       ? "bg-sky-500/20 border-sky-400 text-sky-200"
@@ -2180,7 +2209,7 @@ ${seoPack.hashtags.join(" ")}`}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowProgressBar((v) => !v)}
+                  onClick={() => updateDeckStyle({ showProgressBar: !showProgressBar })}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
                     showProgressBar
                       ? "bg-purple-500/20 border-purple-400 text-purple-200"
@@ -2193,7 +2222,7 @@ ${seoPack.hashtags.join(" ")}`}
                   type="button"
                   onClick={() => {
                     const next = !sfxEnabled;
-                    setSfxEnabled(next);
+                    updateDeckStyle({ sfxEnabled: next });
                     if (next) playWhooshSfx();
                   }}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${

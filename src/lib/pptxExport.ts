@@ -478,6 +478,152 @@ export async function exportLessonToPPTX(params: {
           align: "center",
           valign: "middle",
         });
+      } else if (sl.layout === "chart") {
+        const items = Array.isArray(c.chartData) && c.chartData.length > 0
+          ? (c.chartData as Array<{ label: string; value: number }>)
+          : [
+              { label: "مصر", value: 85 },
+              { label: "السعودية", value: 72 },
+              { label: "المغرب", value: 64 },
+              { label: "الإمارات", value: 91 },
+            ];
+        const maxVal = Math.max(1, ...items.map((it) => Number(it.value) || 0));
+        const barColors = [pal.accent, pal.accent2, "10B981", "EC4899", "F59E0B", "38BDF8"];
+        const count = Math.min(6, items.length);
+        const gap = 0.25;
+        const totalW = 11.6;
+        const barW = Math.min(1.6, (totalW - gap * (count - 1)) / count);
+        const startX = (13.33 - (barW * count + gap * (count - 1))) / 2;
+        const baseY = 6.0;
+        const maxH = 3.1;
+        items.slice(0, count).forEach((it, idx) => {
+          const val = Math.max(0, Number(it.value) || 0);
+          const bh = Math.max(0.25, (val / maxVal) * maxH);
+          const bx = startX + idx * (barW + gap);
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: bx,
+            y: baseY - bh,
+            w: barW,
+            h: bh,
+            fill: { color: barColors[idx % barColors.length] },
+            line: { color: barColors[idx % barColors.length], width: 0 },
+          });
+          slide.addText(String(val), {
+            x: bx,
+            y: baseY - bh - 0.42,
+            w: barW,
+            h: 0.38,
+            fontSize: 16,
+            bold: true,
+            color: pal.ink,
+            fontFace,
+            align: "center",
+          });
+          slide.addText(String(it.label || ""), {
+            x: bx - 0.1,
+            y: baseY + 0.08,
+            w: barW + 0.2,
+            h: 0.45,
+            fontSize: 14,
+            bold: true,
+            color: pal.sub,
+            fontFace,
+            align: "center",
+            rtlMode: true,
+          });
+        });
+      } else if (sl.layout === "table") {
+        const rows = Array.isArray(c.tableRows) && c.tableRows.length > 0
+          ? (c.tableRows as string[][])
+          : [
+              ["وجه المقارنة", "أمريكا الشمالية", "أمريكا الجنوبية"],
+              ["الجبال", "روكي والأبالاش", "الأنديز"],
+              ["السهول", "المسيسيبي", "الأمازون ولابلاتا"],
+            ];
+        const tableRows = rows.slice(0, 6).map((row, rIdx) =>
+          [...row].reverse().map((cell) => ({
+            text: formatScientificText(String(cell || "")),
+            options: {
+              fill: { color: rIdx === 0 ? pal.accent : rIdx % 2 === 0 ? pal.cardBg : pal.bg },
+              color: rIdx === 0 ? "0B1120" : pal.ink,
+              bold: rIdx === 0,
+              fontSize: rIdx === 0 ? 16 : 14,
+              fontFace,
+              align: "center" as const,
+              valign: "middle" as const,
+            },
+          }))
+        );
+        slide.addTable(tableRows, {
+          x: 0.7,
+          y: 2.35,
+          w: 11.9,
+          h: 4.1,
+          border: { pt: 1, color: pal.accent },
+        });
+      } else if (sl.layout === "endscreen") {
+        const nextLbl = String(c.nextLabel || "الفيديو التالي الموصى به");
+        const plLbl = String(c.playlistLabel || "قائمة تشغيل الوحدة الكاملة");
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 6.9,
+          y: 2.4,
+          w: 5.7,
+          h: 2.6,
+          fill: { color: pal.cardBg },
+          line: { color: pal.accent, width: 3, dashType: "dash" },
+        });
+        slide.addText(nextLbl, {
+          x: 7.1,
+          y: 3.1,
+          w: 5.3,
+          h: 1.0,
+          fontSize: 20,
+          bold: true,
+          color: pal.accent,
+          fontFace,
+          align: "center",
+          rtlMode: true,
+        });
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 0.7,
+          y: 2.4,
+          w: 5.7,
+          h: 2.6,
+          fill: { color: pal.cardBg },
+          line: { color: pal.accent2, width: 3, dashType: "dash" },
+        });
+        slide.addText(plLbl, {
+          x: 0.9,
+          y: 3.1,
+          w: 5.3,
+          h: 1.0,
+          fontSize: 20,
+          bold: true,
+          color: pal.accent2,
+          fontFace,
+          align: "center",
+          rtlMode: true,
+        });
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 3.1,
+          y: 5.45,
+          w: 7.1,
+          h: 0.85,
+          fill: { color: "EF4444" },
+          line: { color: "EF4444", width: 0 },
+        });
+        slide.addText(`اشترك في قناة ${brandName || "أستاذ موشن PRO"}`, {
+          x: 3.2,
+          y: 5.55,
+          w: 6.9,
+          h: 0.65,
+          fontSize: 20,
+          bold: true,
+          color: "FFFFFF",
+          fontFace,
+          align: "center",
+          rtlMode: true,
+        });
       } else if (sl.layout === "stats") {
         const stats = Array.isArray(c.stats)
           ? (c.stats as Array<{ value: string; label: string }>)

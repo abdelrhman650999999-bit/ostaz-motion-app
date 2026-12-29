@@ -1,4 +1,5 @@
-// Day 48: Lightweight Web Audio API micro-SFX engine (ZERO background music)
+// Days 48 & 61: Lightweight Web Audio API micro-SFX engine (ZERO background music)
+// Supports both live browser preview and direct routing into MediaStreamDestination during video export.
 
 let sharedCtx: AudioContext | null = null;
 
@@ -19,10 +20,11 @@ function getCtx(): AudioContext | null {
 }
 
 /** Soft air-whoosh for slide transitions (120ms, no melody) */
-export function playWhooshSfx() {
+export function playWhooshSfx(targetCtx?: AudioContext, targetDest?: AudioNode) {
   try {
-    const ctx = getCtx();
+    const ctx = targetCtx || getCtx();
     if (!ctx) return;
+    const out = targetDest || ctx.destination;
     const now = ctx.currentTime;
     const bufferSize = Math.floor(ctx.sampleRate * 0.14);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
@@ -47,7 +49,7 @@ export function playWhooshSfx() {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     noise.start(now);
     noise.stop(now + 0.15);
   } catch {
@@ -56,10 +58,11 @@ export function playWhooshSfx() {
 }
 
 /** Crisp rubber-stamp thud for educational badges */
-export function playStampSfx() {
+export function playStampSfx(targetCtx?: AudioContext, targetDest?: AudioNode) {
   try {
-    const ctx = getCtx();
+    const ctx = targetCtx || getCtx();
     if (!ctx) return;
+    const out = targetDest || ctx.destination;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -69,17 +72,18 @@ export function playStampSfx() {
     gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.14);
   } catch {}
 }
 
 /** Short clean ding for quiz correct-answer reveal */
-export function playChimeCorrectSfx() {
+export function playChimeCorrectSfx(targetCtx?: AudioContext, targetDest?: AudioNode) {
   try {
-    const ctx = getCtx();
+    const ctx = targetCtx || getCtx();
     if (!ctx) return;
+    const out = targetDest || ctx.destination;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -90,7 +94,7 @@ export function playChimeCorrectSfx() {
     gain.gain.linearRampToValueAtTime(0.11, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.3);
   } catch {}

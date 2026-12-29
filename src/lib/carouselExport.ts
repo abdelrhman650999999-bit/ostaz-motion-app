@@ -329,6 +329,98 @@ export async function renderCarouselSlidePNG(params: {
         ctx.fillText(enNote, padX + colW / 2, y + 350, colW - 40);
       }
       ctx.direction = "rtl";
+    } else if (slide.layout === "chart") {
+      const items = Array.isArray(c.chartData) && c.chartData.length > 0
+        ? (c.chartData as Array<{ label: string; value: number }>)
+        : [
+            { label: "مصر", value: 85 },
+            { label: "السعودية", value: 72 },
+            { label: "المغرب", value: 64 },
+            { label: "الإمارات", value: 91 },
+          ];
+      const maxVal = Math.max(1, ...items.map((it) => Number(it.value) || 0));
+      const chartColors = [accent, accent2, "#10b981", "#ec4899", "#f59e0b", "#38bdf8"];
+      const count = Math.min(6, items.length);
+      const slotW = maxW / count;
+      const barW = Math.min(96, slotW * 0.62);
+      const baseY = y + 480;
+      const maxH = 340;
+      items.slice(0, count).forEach((it, idx) => {
+        const val = Math.max(0, Number(it.value) || 0);
+        const bh = Math.max(16, (val / maxVal) * maxH);
+        const bx = padX + slotW * idx + (slotW - barW) / 2;
+        ctx.fillStyle = chartColors[idx % chartColors.length];
+        roundRect(ctx, bx, baseY - bh, barW, bh, 14);
+        ctx.fill();
+        ctx.fillStyle = ink;
+        ctx.textAlign = "center";
+        ctx.font = `900 26px ${fontFamily}`;
+        ctx.fillText(String(val), bx + barW / 2, baseY - bh - 14);
+        ctx.fillStyle = sub;
+        ctx.font = `800 22px ${fontFamily}`;
+        ctx.fillText(String(it.label || ""), bx + barW / 2, baseY + 34, slotW - 8);
+      });
+    } else if (slide.layout === "table") {
+      const rows = Array.isArray(c.tableRows) && c.tableRows.length > 0
+        ? (c.tableRows as string[][])
+        : [
+            ["وجه المقارنة", "أمريكا الشمالية", "أمريكا الجنوبية"],
+            ["الجبال", "روكي والأبالاش", "الأنديز"],
+            ["السهول", "المسيسيبي", "الأمازون ولابلاتا"],
+          ];
+      const rCount = Math.min(6, rows.length);
+      const cCount = Math.max(2, Math.max(...rows.map((r) => r.length)));
+      const rowH = Math.floor(470 / rCount);
+      const colW = maxW / cCount;
+      ctx.save();
+      roundRect(ctx, padX, y + 30, maxW, rowH * rCount, 20);
+      ctx.fillStyle = cardBg;
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.clip();
+      rows.slice(0, rCount).forEach((row, rIdx) => {
+        const ry = y + 30 + rIdx * rowH;
+        if (rIdx === 0) {
+          ctx.fillStyle = accent;
+          ctx.fillRect(padX, ry, maxW, rowH);
+        }
+        ctx.textAlign = "center";
+        ctx.direction = "rtl";
+        for (let ci = 0; ci < cCount; ci++) {
+          const cx = W - padX - colW * ci - colW / 2;
+          ctx.fillStyle = rIdx === 0 ? "#0b1120" : ink;
+          ctx.font = `${rIdx === 0 ? 900 : 700} 23px ${fontFamily}`;
+          ctx.fillText(formatScientificText(String(row[ci] || "")), cx, ry + rowH / 2 + 8, colW - 14);
+        }
+      });
+      ctx.restore();
+    } else if (slide.layout === "endscreen") {
+      const nextLbl = String(c.nextLabel || "الفيديو التالي الموصى به ▶");
+      const plLbl = String(c.playlistLabel || "قائمة تشغيل الوحدة الكاملة 📚");
+      [
+        { text: nextLbl, col: accent, top: y + 40 },
+        { text: plLbl, col: accent2, top: y + 230 },
+      ].forEach((slot) => {
+        ctx.fillStyle = cardBg;
+        roundRect(ctx, padX, slot.top, maxW, 160, 24);
+        ctx.fill();
+        ctx.strokeStyle = slot.col;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.fillStyle = slot.col;
+        ctx.textAlign = "center";
+        ctx.direction = "rtl";
+        ctx.font = `900 30px ${fontFamily}`;
+        ctx.fillText(slot.text, W / 2, slot.top + 92, maxW - 48);
+      });
+      roundRect(ctx, W / 2 - 260, y + 435, 520, 74, 37);
+      ctx.fillStyle = "#ef4444";
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `900 28px ${fontFamily}`;
+      ctx.fillText(`اشترك في قناة ${brandName || "أستاذ موشن"}`, W / 2, y + 482, 480);
     } else if (slide.layout === "stats") {
       const stats = Array.isArray(c.stats)
         ? (c.stats as Array<{ value: string; label: string }>)
