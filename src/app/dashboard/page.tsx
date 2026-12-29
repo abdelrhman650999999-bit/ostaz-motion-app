@@ -23,6 +23,10 @@ import {
   ShieldCheck,
   Layers,
   Presentation,
+  Star,
+  Pencil,
+  Share2,
+  X,
 } from "lucide-react";
 
 interface Profile {
@@ -71,6 +75,11 @@ export default function DashboardPage() {
   // Day 58: Group lessons by subject series toggle
   const [groupBySubject, setGroupBySubject] = useState(false);
   const [dashTab, setDashTab] = useState<"lessons" | "templates" | "brand">("lessons");
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameVal, setRenameVal] = useState("");
+  const [savingRename, setSavingRename] = useState(false);
+  const [copiedLessonId, setCopiedLessonId] = useState<string | null>(null);
 
   async function loadData() {
     const {
@@ -119,6 +128,10 @@ export default function DashboardPage() {
 
   useEffect(() => {
     loadData();
+    try {
+      const saved = JSON.parse(localStorage.getItem("om_pinned_lessons") || "[]");
+      if (Array.isArray(saved)) setPinnedIds(saved);
+    } catch {}
   }, []);
 
   async function handleCreateLesson(e: React.FormEvent) {
@@ -328,9 +341,51 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    await supabase.from("lessons").delete().eq("id", id);
-    setLessons((prev) => prev.filter((l) => l.id !== id));
+  async function handleDelete(ls: Lesson) {
+    if (typeof window !== "undefined" && !window.confirm(`حذف درس "${ls.title}" وكل شرائحه نهائياً؟`)) {
+      return;
+    }
+    await supabase.from("lessons").delete().eq("id", ls.id);
+    setLessons((prev) => prev.filter((l) => l.id !== ls.id));
+    setPinnedIds((prev) => {
+      const next = prev.filter((p) => p !== ls.id);
+      try { localStorage.setItem("om_pinned_lessons", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
+
+  function togglePinLesson(id: string) {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      try { localStorage.setItem("om_pinned_lessons", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
+
+  async function handleSaveRename(id: string) {
+    const clean = renameVal.trim();
+    if (!clean) return;
+    setSavingRename(true);
+    try {
+      const { error } = await supabase
+        .from("lessons")
+        .update({ title: clean })
+        .eq("id", id);
+      if (!error) {
+        setLessons((prev) => prev.map((l) => (l.id === id ? { ...l, title: clean } : l)));
+        setRenamingId(null);
+      }
+    } finally {
+      setSavingRename(false);
+    }
+  }
+
+  function handleCopyStudentLink(ls: Lesson) {
+    if (!ls.share_code || typeof window === "undefined") return;
+    const url = `${window.location.origin}/s/${ls.share_code}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedLessonId(ls.id);
+    setTimeout(() => setCopiedLessonId((cur) => (cur === ls.id ? null : cur)), 2000);
   }
 
   // Day 11: Duplicate entire lesson + all slides in cloud
@@ -462,6 +517,10 @@ export default function DashboardPage() {
       (ls.subject || "").toLowerCase().includes(q) ||
       (ls.grade || "").toLowerCase().includes(q);
     return matchSub && matchQ;
+  }).sort((a, b) => {
+    const ap = pinnedIds.includes(a.id) ? 1 : 0;
+    const bp = pinnedIds.includes(b.id) ? 1 : 0;
+    return bp - ap;
   });
 
   return (
@@ -883,12 +942,93 @@ export default function DashboardPage() {
                   className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-amber-500/40 transition"
                 >
                   <div>
-                    <div className="text-xs font-bold text-amber-400 mb-1">
-                      {ls.subject} • {ls.grade}
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="text-xs font-bold text-amber-400 truncate">
+                        {ls.subject} • {ls.grade}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {ls.share_code && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyStudentLink(ls)}
+                            className={`p-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition ${
+                              copiedLessonId === ls.id
+                                ? "bg-emerald-500/20 border-emerald-400 text-emerald-300"
+                                : "bg-[#0b1120] border-[#1e2d4a] text-slate-400 hover:text-sky-300"
+                            }`}
+                            title="نسخ رابط الطلاب"
+                          >
+                            {copiedLessonId === ls.id ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Share2 className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingId(ls.id);
+                            setRenameVal(ls.title);
+                          }}
+                          className="p-1 rounded-lg bg-[#0b1120] border border-[#1e2d4a] text-slate-400 hover:text-amber-300"
+                          title="تعديل اسم الدرس"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePinLesson(ls.id)}
+                          className={`p-1 rounded-lg border transition ${
+                            pinnedIds.includes(ls.id)
+                              ? "bg-amber-500/20 border-amber-400 text-amber-300"
+                              : "bg-[#0b1120] border-[#1e2d4a] text-slate-400 hover:text-amber-300"
+                          }`}
+                          title={pinnedIds.includes(ls.id) ? "إلغاء التثبيت" : "تثبيت الدرس في الأعلى"}
+                        >
+                          <Star
+                            className="w-3 h-3"
+                            fill={pinnedIds.includes(ls.id) ? "currentColor" : "none"}
+                          />
+                        </button>
+                      </div>
                     </div>
-                    <h4 className="text-base font-black text-white">
-                      {ls.title}
-                    </h4>
+                    {renamingId === ls.id ? (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <input
+                          type="text"
+                          value={renameVal}
+                          onChange={(e) => setRenameVal(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleSaveRename(ls.id);
+                            if (e.key === "Escape") setRenamingId(null);
+                          }}
+                          autoFocus
+                          className="flex-1 min-w-0 rounded-lg bg-[#0b1120] border border-amber-400 px-2 py-1 text-xs font-bold text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingRename}
+                          onClick={() => handleSaveRename(ls.id)}
+                          className="p-1.5 rounded-lg bg-emerald-500 text-slate-950 font-black"
+                          title="حفظ الاسم"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenamingId(null)}
+                          className="p-1.5 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-slate-300"
+                          title="إلغاء"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <h4 className="text-base font-black text-white">
+                        {ls.title}
+                      </h4>
+                    )}
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1e2d4a]">
                     <Link
@@ -926,7 +1066,7 @@ export default function DashboardPage() {
                       )}
                     </button>
                     <button
-                      onClick={() => handleDelete(ls.id)}
+                      onClick={() => handleDelete(ls)}
                       className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30"
                       title="حذف الدرس"
                     >
