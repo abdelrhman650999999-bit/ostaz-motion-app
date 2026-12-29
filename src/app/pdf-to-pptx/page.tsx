@@ -167,6 +167,90 @@ function formatFileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+interface PdfJsLibLike {
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument: (src: string) => {
+    promise: Promise<{
+      numPages: number;
+      getPage: (n: number) => Promise<{
+        getTextContent: () => Promise<{ items: Array<{ str?: string }> }>;
+        getViewport: (opts: { scale: number }) => { width: number; height: number };
+        render: (opts: {
+          canvasContext: CanvasRenderingContext2D;
+          viewport: { width: number; height: number };
+        }) => { promise: Promise<void> };
+      }>;
+      destroy: () => Promise<void>;
+    }>;
+  };
+}
+
+function loadPdfJsFromCdn(): Promise<PdfJsLibLike> {
+  return new Promise((resolve, reject) => {
+    const win = window as unknown as { pdfjsLib?: PdfJsLibLike };
+    if (win.pdfjsLib) {
+      resolve(win.pdfjsLib);
+      return;
+    }
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-pdfjs="1"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => {
+        if (win.pdfjsLib) resolve(win.pdfjsLib);
+        else reject(new Error("تعذر تحميل قارئ الـ PDF."));
+      });
+      existing.addEventListener("error", () =>
+        reject(new Error("تعذر تحميل مكتبة قراءة الـ PDF."))
+      );
+      return;
+    }
+    const script = document.createElement("script");
+    script.src =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    script.async = true;
+    script.dataset.pdfjs = "1";
+    script.onload = () => {
+      if (win.pdfjsLib) {
+        win.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        resolve(win.pdfjsLib);
+      } else {
+        reject(new Error("تعذر تهيئة قارئ الـ PDF."));
+      }
+    };
+    script.onerror = () =>
+      reject(new Error("تعذر تحميل مكتبة قراءة الـ PDF من الشبكة."));
+    document.head.appendChild(script);
+  });
+}
+
+function resolveTargetPages(rangeStr: string, totalPages: number): number[] {
+  const cleaned = (rangeStr || "").trim();
+  const picked = new Set<number>();
+  if (cleaned) {
+    const parts = cleaned.split(/[,،]+/);
+    for (const part of parts) {
+      const m = part.trim().match(/^(\d+)\s*[-–—]\s*(\d+)$/);
+      if (m) {
+        const a = Math.max(1, Math.min(totalPages, Number(m[1])));
+        const b = Math.max(1, Math.min(totalPages, Number(m[2])));
+        const start = Math.min(a, b);
+        const end = Math.max(a, b);
+        for (let p = start; p <= end && picked.size < 40; p++) picked.add(p);
+      } else {
+        const single = Number(part.trim());
+        if (single >= 1 && single <= totalPages && picked.size < 40) {
+          picked.add(single);
+        }
+      }
+    }
+  }
+  if (picked.size > 0) return Array.from(picked).sort((a, b) => a - b);
+  const cap = Math.min(totalPages, 24);
+  return Array.from({ length: cap }, (_, i) => i + 1);
+}
+
 export default function PdfToPptxPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -367,78 +451,72 @@ export default function PdfToPptxPage() {
     setUploadProgress(0);
     setUploadPhase("");
     try {
-      let fileUri = "";
-      let geminiFileName = "";
+      let extractedText = "";
+      const pageImages: string[] = [];
       let inlineB64 = pdfBase64;
 
       if (pdfFile.size > 2.5 * 1024 * 1024 || !inlineB64) {
-        setUploadPhase("جاري تجهيز قناة الرفع السريع...");
-        const initRes = await fetch("/api/ai/pdf-to-pptx", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "init_upload",
-            fileName: pdfFile.name,
-            fileSize: pdfFile.size,
-          }),
-        });
-        const initData = await initRes.json();
-        if (!initRes.ok || !initData?.uploadUrl) {
-          throw new Error(initData?.error || "تعذر بدء رفع الملف الكبير.");
-        }
+        setUploadPhase("جاري فتح الكتاب محلياً على جهازك (بدون استهلاك باقة)...");
+        setUploadProgress(5);
+        const pdfjsLib = await loadPdfJsFromCdn();
+        const blobUrl = URL.createObjectURL(pdfFile);
+        try {
+          const pdfDoc = await pdfjsLib.getDocument(blobUrl).promise;
+          const targetPages = resolveTargetPages(pageRange, pdfDoc.numPages);
+          const textChunks: string[] = [];
+          let totalImageBytes = 0;
+          const MAX_IMAGE_PAYLOAD = 2_800_000;
 
-        const uploadUrl = String(initData.uploadUrl);
-        // Direct Browser -> Google Resumable Upload using Google's exact 8MB (8,388,608 byte) chunk granularity (bypasses Vercel 4.5MB limit!)
-        const gran = Number(initData.chunkGranularity) || 8388608;
-        const CHUNK_SIZE = gran >= 8388608 ? gran : 8388608;
-        let offset = 0;
-
-        while (offset < pdfFile.size) {
-          const end = Math.min(offset + CHUNK_SIZE, pdfFile.size);
-          const isFinal = end >= pdfFile.size;
-          const pct = Math.min(99, Math.round((end / pdfFile.size) * 100));
-          setUploadProgress(pct);
-          setUploadPhase(
-            `جاري الرفع المباشر السريع (${pct}% — ${(end / (1024 * 1024)).toFixed(1)} / ${(pdfFile.size / (1024 * 1024)).toFixed(1)} MB)...`
-          );
-
-          const chunkBlob = pdfFile.slice(offset, end);
-          let chunkRes: Response;
-          try {
-            chunkRes = await fetch(uploadUrl, {
-              method: "PUT",
-              headers: {
-                "X-Goog-Upload-Offset": String(offset),
-                "X-Goog-Upload-Command": isFinal ? "upload, finalize" : "upload",
-              },
-              body: chunkBlob,
-            });
-          } catch {
-            throw new Error(
-              "المتصفح منع الرفع المباشر (لو Brave Shields شغال أوقفه للموقع ده وجرّب تاني)."
+          for (let i = 0; i < targetPages.length; i++) {
+            const pNum = targetPages[i];
+            const pct = Math.min(95, 10 + Math.round(((i + 1) / targetPages.length) * 85));
+            setUploadProgress(pct);
+            setUploadPhase(
+              `جاري قراءة وضغط صفحة ${pNum} (${i + 1} من ${targetPages.length} — إجمالي الكتاب ${pdfDoc.numPages} صفحة)...`
             );
-          }
 
-          if (!chunkRes.ok) {
-            const errTxt = await chunkRes.text().catch(() => "");
-            throw new Error(
-              `فشل رفع جزء من الملف (${chunkRes.status}): ${errTxt.slice(0, 160)}`
-            );
-          }
+            const page = await pdfDoc.getPage(pNum);
+            const tc = await page.getTextContent().catch(() => ({ items: [] }));
+            const pageStr = tc.items
+              .map((it) => it.str || "")
+              .join(" ")
+              .replace(/\s+/g, " ")
+              .trim();
 
-          if (isFinal) {
-            const finJson = await chunkRes.json().catch(() => ({}));
-            const fileObj = finJson?.file || finJson;
-            fileUri = String(fileObj?.uri || "");
-            geminiFileName = String(fileObj?.name || "");
-            if (!fileUri) {
-              throw new Error("اكتمل الرفع لكن لم يتم استلام رابط الملف من Gemini.");
+            if (pageStr.length >= 90) {
+              textChunks.push(`[صفحة ${pNum}] ${pageStr}`);
+            } else if (totalImageBytes < MAX_IMAGE_PAYLOAD && pageImages.length < 22) {
+              const baseVp = page.getViewport({ scale: 1 });
+              const scale = Math.min(1.5, 960 / Math.max(1, baseVp.width));
+              const vp = page.getViewport({ scale });
+              const offCanvas = document.createElement("canvas");
+              offCanvas.width = Math.round(vp.width);
+              offCanvas.height = Math.round(vp.height);
+              const offCtx = offCanvas.getContext("2d");
+              if (offCtx) {
+                offCtx.fillStyle = "#ffffff";
+                offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+                await page.render({ canvasContext: offCtx, viewport: vp }).promise;
+                const jpegUrl = offCanvas.toDataURL("image/jpeg", 0.65);
+                if (totalImageBytes + jpegUrl.length <= MAX_IMAGE_PAYLOAD) {
+                  pageImages.push(jpegUrl);
+                  totalImageBytes += jpegUrl.length;
+                }
+              }
             }
           }
-          offset = end;
+
+          extractedText = textChunks.join("\n\n");
+          await pdfDoc.destroy();
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
+
+        if (!extractedText && pageImages.length === 0) {
+          throw new Error("تعذر قراءة صفحات هذا الملف. تأكد إنه غير محمي بكلمة مرور.");
         }
         setUploadProgress(100);
-        setUploadPhase("اكتمل الرفع ✓ — جاري تحليل الصفحات وبناء الشرائح بالذكاء الاصطناعي...");
+        setUploadPhase("جاري بناء الشرائح بالذكاء الاصطناعي...");
         inlineB64 = "";
       } else {
         setUploadPhase("جاري تحليل الملف وبناء الشرائح بالذكاء الاصطناعي...");
@@ -450,8 +528,8 @@ export default function PdfToPptxPage() {
         body: JSON.stringify({
           action: "generate",
           pdfBase64: inlineB64 || undefined,
-          fileUri: fileUri || undefined,
-          geminiFileName: geminiFileName || undefined,
+          extractedText: extractedText || undefined,
+          pageImages: pageImages.length > 0 ? pageImages : undefined,
           fileName: pdfFile.name,
           slideCount,
           dialect,
@@ -832,7 +910,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v5.0
+                  v5.1
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -902,7 +980,7 @@ export default function PdfToPptxPage() {
               <Sparkles className="w-4 h-4" /> 1. ارفع ملف PDF واضبط هوية العرض
             </h2>
             <span className="text-[11px] text-slate-400">
-              يدعم العربي + الكتب المصورة (Scanned) حتى 500MB (رفع مجزّأ سريع)
+              يدعم العربي + الكتب المصورة حتى 500MB (ضغط ذكي محلي سريع)
             </span>
           </div>
 

@@ -281,8 +281,8 @@ ${JSON.stringify(slide, null, 2)}
     // ─── Mode 1: Full Multimodal PDF -> PowerPoint Generation ───
     const {
       pdfBase64 = "",
-      fileUri = "",
-      geminiFileName = "",
+      extractedText = "",
+      pageImages = [],
       fileName = "document.pdf",
       slideCount = 10,
       dialect = "msa",
@@ -294,8 +294,8 @@ ${JSON.stringify(slide, null, 2)}
       density = "balanced",
     } = body as {
       pdfBase64?: string;
-      fileUri?: string;
-      geminiFileName?: string;
+      extractedText?: string;
+      pageImages?: string[];
       fileName?: string;
       slideCount?: number;
       dialect?: "egyptian" | "msa";
@@ -307,7 +307,14 @@ ${JSON.stringify(slide, null, 2)}
       density?: "visual" | "balanced" | "detailed";
     };
 
-    if (!fileUri && (!pdfBase64 || pdfBase64.length < 100)) {
+    const validPageImages = Array.isArray(pageImages)
+      ? pageImages.filter((x) => typeof x === "string" && x.length > 50).slice(0, 30)
+      : [];
+    const hasExtractedContent =
+      (typeof extractedText === "string" && extractedText.trim().length > 30) ||
+      validPageImages.length > 0;
+
+    if (!hasExtractedContent && (!pdfBase64 || pdfBase64.length < 100)) {
       return NextResponse.json(
         { error: "ارفع ملف PDF صالح أولاً." },
         { status: 400 }
@@ -387,48 +394,36 @@ ${toneInstruction}
   ]
 }`;
 
-    let mediaPart: Record<string, unknown>;
-    if (fileUri) {
-      // Wait briefly if Gemini is still indexing the uploaded large PDF
-      if (geminiFileName) {
-        for (let tries = 0; tries < 15; tries++) {
-          const checkRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/${geminiFileName}`,
-            { headers: { "x-goog-api-key": apiKey } }
-          ).catch(() => null);
-          if (checkRes && checkRes.ok) {
-            const meta = await checkRes.json().catch(() => ({}));
-            if (meta?.state === "ACTIVE") break;
-            if (meta?.state === "FAILED") {
-              throw new Error("تعذر معالجة ملف الـ PDF على خادم Gemini. جرّب تقليل حجمه أو تقسيمه.");
-            }
-          }
-          await new Promise((r) => setTimeout(r, 1000));
-        }
+    const parts: Array<Record<string, unknown>> = [];
+    if (hasExtractedContent) {
+      const textBlock =
+        typeof extractedText === "string" && extractedText.trim()
+          ? `\n\nالنص المستخرج من صفحات الملف:\n${extractedText.trim().slice(0, 65000)}`
+          : "";
+      parts.push({ text: prompt + textBlock });
+      for (const img of validPageImages) {
+        const cleanImg = img.includes(",") ? img.split(",")[1] : img;
+        parts.push({
+          inline_data: {
+            mime_type: "image/jpeg",
+            data: cleanImg,
+          },
+        });
       }
-      mediaPart = {
-        file_data: {
-          mime_type: "application/pdf",
-          file_uri: fileUri,
-        },
-      };
     } else {
       const cleanBase64 = pdfBase64.includes(",")
         ? pdfBase64.split(",")[1]
         : pdfBase64;
-      mediaPart = {
+      parts.push({ text: prompt });
+      parts.push({
         inline_data: {
           mime_type: "application/pdf",
           data: cleanBase64,
         },
-      };
+      });
     }
 
-    const { parsed, model } = await callGeminiJSON(
-      apiKey,
-      [{ text: prompt }, mediaPart],
-      0.45
-    );
+    const { parsed, model } = await callGeminiJSON(apiKey, parts, 0.45);
 
     const rawSlides = Array.isArray(parsed?.slides) ? parsed.slides : [];
     if (rawSlides.length === 0) {
