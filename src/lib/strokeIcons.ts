@@ -41,6 +41,14 @@ export const ICON_CATALOG: IconCatalogItem[] = [
   { id: "star", label: "قاعدة", emoji: "⭐" },
   { id: "trophy", label: "تفوق", emoji: "🏆" },
   { id: "rocket", label: "انطلاق", emoji: "🚀" },
+  { id: "zap", label: "تريكة / سريع", emoji: "⚡" },
+  { id: "map", label: "خريطة مطوية", emoji: "🗺️" },
+  { id: "flag", label: "علم / دولة", emoji: "🚩" },
+  { id: "shield", label: "حماية / أمان", emoji: "🛡️" },
+  { id: "award", label: "ميدالية", emoji: "🏅" },
+  { id: "mosque", label: "حضارة / إسلاميات", emoji: "🕌" },
+  { id: "brain", label: "تفكير / ذكاء", emoji: "🧠" },
+  { id: "laptop", label: "حاسب / تكنولوجيا", emoji: "💻" },
 ];
 
 function makeCircle(cx: number, cy: number, r: number, steps = 16): StrokePath {
@@ -272,6 +280,47 @@ const ICON_STROKES: Record<string, StrokePath[]> = {
     makeCircle(50, 40, 7, 10),
     [{ x: 42, y: 74 }, { x: 50, y: 88 }, { x: 58, y: 74 }],
   ],
+  zap: [
+    [{ x: 58, y: 12 }, { x: 26, y: 54 }, { x: 50, y: 54 }, { x: 40, y: 88 }, { x: 74, y: 44 }, { x: 50, y: 44 }, { x: 58, y: 12 }],
+  ],
+  map: [
+    [{ x: 14, y: 24 }, { x: 38, y: 16 }, { x: 62, y: 24 }, { x: 86, y: 16 }, { x: 86, y: 76 }, { x: 62, y: 84 }, { x: 38, y: 76 }, { x: 14, y: 84 }, { x: 14, y: 24 }],
+    [{ x: 38, y: 16 }, { x: 38, y: 76 }],
+    [{ x: 62, y: 24 }, { x: 62, y: 84 }],
+  ],
+  flag: [
+    [{ x: 24, y: 86 }, { x: 24, y: 14 }],
+    [{ x: 24, y: 18 }, { x: 78, y: 18 }, { x: 68, y: 36 }, { x: 78, y: 54 }, { x: 24, y: 54 }],
+  ],
+  shield: [
+    [{ x: 50, y: 14 }, { x: 80, y: 26 }, { x: 76, y: 60 }, { x: 50, y: 86 }, { x: 24, y: 60 }, { x: 20, y: 26 }, { x: 50, y: 14 }],
+    [{ x: 36, y: 50 }, { x: 46, y: 62 }, { x: 66, y: 38 }],
+  ],
+  award: [
+    makeCircle(50, 38, 22, 16),
+    [{ x: 38, y: 58 }, { x: 30, y: 86 }, { x: 44, y: 78 }, { x: 50, y: 86 }, { x: 50, y: 60 }],
+    [{ x: 62, y: 58 }, { x: 70, y: 86 }, { x: 56, y: 78 }, { x: 50, y: 86 }],
+  ],
+  mosque: [
+    [{ x: 18, y: 84 }, { x: 82, y: 84 }],
+    [{ x: 26, y: 84 }, { x: 26, y: 54 }, { x: 74, y: 54 }, { x: 74, y: 84 }],
+    [{ x: 30, y: 54 }, { x: 34, y: 36 }, { x: 50, y: 24 }, { x: 66, y: 36 }, { x: 70, y: 54 }],
+    [{ x: 50, y: 24 }, { x: 50, y: 14 }],
+    [{ x: 44, y: 84 }, { x: 44, y: 66 }, { x: 50, y: 60 }, { x: 56, y: 66 }, { x: 56, y: 84 }],
+  ],
+  brain: [
+    [{ x: 50, y: 20 }, { x: 50, y: 80 }],
+    [{ x: 50, y: 22 }, { x: 32, y: 22 }, { x: 20, y: 36 }, { x: 22, y: 56 }, { x: 32, y: 74 }, { x: 50, y: 78 }],
+    [{ x: 50, y: 22 }, { x: 68, y: 22 }, { x: 80, y: 36 }, { x: 78, y: 56 }, { x: 68, y: 74 }, { x: 50, y: 78 }],
+    [{ x: 32, y: 40 }, { x: 42, y: 46 }],
+    [{ x: 68, y: 40 }, { x: 58, y: 46 }],
+    [{ x: 30, y: 58 }, { x: 42, y: 62 }],
+    [{ x: 70, y: 58 }, { x: 58, y: 62 }],
+  ],
+  laptop: [
+    [{ x: 22, y: 24 }, { x: 78, y: 24 }, { x: 78, y: 64 }, { x: 22, y: 64 }, { x: 22, y: 24 }],
+    [{ x: 12, y: 74 }, { x: 22, y: 64 }, { x: 78, y: 64 }, { x: 88, y: 74 }, { x: 12, y: 74 }],
+  ],
 };
 
 export function pickIconForLayout(
@@ -291,6 +340,9 @@ export function pickIconForLayout(
     if (s.includes("علوم") || s.includes("فيزياء")) return "atom";
     if (s.includes("رياض") || s.includes("جبر") || s.includes("هندسة")) return "triangle";
     if (s.includes("عرب") || s.includes("انجل") || s.includes("لغة")) return "book";
+    if (s.includes("حاسب") || s.includes("تكنولوجيا") || s.includes("برمج")) return "laptop";
+    if (s.includes("دين") || s.includes("إسلام") || s.includes("اسلام") || s.includes("قرآن")) return "mosque";
+    if (s.includes("معلومة") || s.includes("سريع") || s.includes("دقيقة")) return "zap";
     return "crown";
   }
   if (layout === "compare") return "scale";
