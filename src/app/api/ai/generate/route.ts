@@ -10,10 +10,124 @@ export async function POST(req: Request) {
       );
     }
 
-    const { title, subject } = await req.json();
-    const prompt = `أنت خبير مناهج عربية ومصمم دروس باوربوينت وسبورة بيضاء.
-أنشئ درساً تعليمياً مشوقاً بعنوان "${title}" في مادة "${subject || "عام"}" مكوناً من 6 شرائح بالضبط بصيغة JSON فقط بدون أي نص إضافي:
-{"slides":[{"layout":"cover|bullets|compare|timeline|quiz","duration":6,"title":"...","subtitle":"...","speaker_notes":"شرح جذاب باللهجة المصرية للمدرس","content":{"bullets":["..."]}}]}`;
+    const body = await req.json();
+    const {
+      title = "",
+      subject = "عام",
+      grade = "",
+      dialect = "egyptian",
+      imageBase64,
+      imageMimeType = "image/jpeg",
+    } = body as {
+      title?: string;
+      subject?: string;
+      grade?: string;
+      dialect?: "egyptian" | "msa";
+      imageBase64?: string;
+      imageMimeType?: string;
+    };
+
+    const toneInstruction =
+      dialect === "msa"
+        ? "استخدم لغة عربية فصحى مبسطة وجذابة في speaker_notes."
+        : "استخدم لهجة مصرية تعليمية مشوّقة وواضحة ومناسبة للطلاب في speaker_notes (مثل أشهر مدرسي اليوتيوب).";
+
+    const sourceInstruction = imageBase64
+      ? `اقرأ النص والمعلومات الموجودة في صورة صفحة الكتاب المرفقة بدقة، وحوّل محتواها بالكامل إلى درس شرح احترافي${title ? ` بعنوان "${title}"` : ""}.`
+      : `أنشئ درس شرح تعليمي متكامل ومشوق بعنوان "${title}" في مادة "${subject}"${grade ? ` للصف "${grade}"` : ""}.`;
+
+    const prompt = `أنت خبير مناهج عربية ومصمم دروس باوربوينت وسبورة بيضاء احترافية.
+${sourceInstruction}
+${toneInstruction}
+
+أرجع JSON صالح فقط (بدون أي نص أو markdown خارج الـ JSON) يحتوي على 8 شرائح متنوعة ومنظمة بهذا الشكل الدقيق:
+{
+  "slides": [
+    {
+      "layout": "cover",
+      "duration": 5,
+      "title": "عنوان جذاب للدرس",
+      "subtitle": "المادة • الصف • فكرة سريعة",
+      "speaker_notes": "مقدمة قصيرة مشوقة تشد انتباه الطالب",
+      "content": {}
+    },
+    {
+      "layout": "bullets",
+      "duration": 7,
+      "title": "عنوان الفكرة الأولى",
+      "subtitle": "شرح مبسط",
+      "speaker_notes": "شرح النقاط للمدرس",
+      "content": { "bullets": ["نقطة 1 مختصرة", "نقطة 2 مختصرة", "نقطة 3 مختصرة"] }
+    },
+    {
+      "layout": "compare",
+      "duration": 8,
+      "title": "مقارنة مهمة للامتحان",
+      "subtitle": "الفرق ببساطة",
+      "speaker_notes": "شرح المقارنة",
+      "content": {
+        "leftTitle": "الطرف الأول",
+        "leftItems": ["ميزة أو خاصية 1", "ميزة أو خاصية 2"],
+        "rightTitle": "الطرف الثاني",
+        "rightItems": ["ميزة أو خاصية 1", "ميزة أو خاصية 2"]
+      }
+    },
+    {
+      "layout": "timeline",
+      "duration": 7,
+      "title": "التسلسل أو الخطوات",
+      "subtitle": "خطوة بخطوة",
+      "speaker_notes": "شرح المراحل",
+      "content": { "steps": ["الخطوة الأولى", "الخطوة الثانية", "الخطوة الثالثة"] }
+    },
+    {
+      "layout": "rule",
+      "duration": 6,
+      "title": "القاعدة الذهبية",
+      "subtitle": "احفظها في ثانية",
+      "speaker_notes": "شرح القاعدة أو القانون",
+      "content": { "formula": "النص أو القانون أو الخلاصة المركزة", "example": "مثال تطبيقي مباشر" }
+    },
+    {
+      "layout": "stats",
+      "duration": 6,
+      "title": "أرقام وحقائق سريعة",
+      "subtitle": "معلومات لا تُنسى",
+      "speaker_notes": "شرح الحقائق",
+      "content": { "stats": [{"value": "رقم/حقيقة", "label": "الوصف"}, {"value": "رقم/حقيقة", "label": "الوصف"}, {"value": "رقم/حقيقة", "label": "الوصف"}] }
+    },
+    {
+      "layout": "bullets",
+      "duration": 6,
+      "title": "تريكات الامتحان",
+      "subtitle": "انتبه لهذه النقاط",
+      "speaker_notes": "تحذير من الأخطاء الشائعة",
+      "content": { "bullets": ["تركة 1", "تركة 2", "تركة 3"] }
+    },
+    {
+      "layout": "quiz",
+      "duration": 7,
+      "title": "اختبر فهمك الآن",
+      "subtitle": "سؤال امتحانات متكرر",
+      "speaker_notes": "اطلب من الطالب يوقف الفيديو ويجاوب",
+      "content": {
+        "quizQ": "نص السؤال الواضح؟",
+        "quizOpts": ["الاختيار الأول", "الاختيار الثاني", "الاختيار الثالث"],
+        "quizCorrect": 1
+      }
+    }
+  ]
+}`;
+
+    const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+    if (imageBase64) {
+      parts.push({
+        inlineData: {
+          mimeType: imageMimeType,
+          data: imageBase64,
+        },
+      });
+    }
 
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
@@ -21,17 +135,38 @@ export async function POST(req: Request) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" },
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.5,
+          },
         }),
       }
     );
 
     const data = await resp.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const parsed = JSON.parse(text);
+    if (!resp.ok) {
+      const apiErr = data?.error?.message || "فشل الاتصال بـ Gemini API";
+      return NextResponse.json({ error: apiErr }, { status: 502 });
+    }
+
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    const cleaned = rawText
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```$/i, "")
+      .trim();
+    const parsed = JSON.parse(cleaned);
     return NextResponse.json(parsed);
-  } catch {
-    return NextResponse.json({ error: "تعذر توليد الدرس بالذكاء الاصطناعي حالياً." }, { status: 500 });
+  } catch (err: unknown) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? `تعذر التوليد: ${err.message}`
+            : "تعذر توليد الدرس بالذكاء الاصطناعي حالياً.",
+      },
+      { status: 500 }
+    );
   }
 }
