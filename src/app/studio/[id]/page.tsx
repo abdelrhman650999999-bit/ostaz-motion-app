@@ -1102,6 +1102,55 @@ ${
     setStatusMsg({ text: "تم تنزيل سكريبت الدرس الكامل (.md) بنجاح!" });
   }
 
+  function formatSrtTime(totalSec: number) {
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = Math.floor(totalSec % 60);
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")},000`;
+  }
+
+  function formatChapterTime(totalSec: number) {
+    const mins = Math.floor(totalSec / 60);
+    const secs = Math.floor(totalSec % 60);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function handleDownloadSrtSubtitles() {
+    let cursor = enableBumpers ? 3 : 0;
+    const blocks = slides.map((sl, idx) => {
+      const dur = Math.max(3, Number(sl.duration) || 6);
+      const start = formatSrtTime(cursor);
+      const end = formatSrtTime(cursor + dur);
+      cursor += dur;
+      const caption = (sl.speaker_notes || "").trim() || `${sl.title}${sl.subtitle ? " — " + sl.subtitle : ""}`;
+      return `${idx + 1}\n${start} --> ${end}\n${caption}\n`;
+    });
+    const srt = blocks.join("\n");
+    const blob = new Blob(["\uFEFF" + srt], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(lessonTitle || "lesson").replace(/[^\w\u0600-\u06FF-]+/g, "_")}_subtitles.srt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatusMsg({ text: "تم تنزيل ملف الترجمة (.srt) جاهز ليوتيوب وكاب كت!" });
+  }
+
+  function handleCopyYoutubeChapters() {
+    let cursor = enableBumpers ? 3 : 0;
+    const lines: string[] = [];
+    if (enableBumpers) {
+      lines.push(`00:00 المقدمة — ${lessonTitle || "بداية الدرس"}`);
+    }
+    slides.forEach((sl, idx) => {
+      const dur = Math.max(3, Number(sl.duration) || 6);
+      lines.push(`${formatChapterTime(cursor)} ${sl.title || `الشريحة ${idx + 1}`}`);
+      cursor += dur;
+    });
+    navigator.clipboard?.writeText(lines.join("\n"));
+    setStatusMsg({ text: "تم نسخ فصول وتوقيتات يوتيوب (Chapters) للحافظة!" });
+  }
+
   async function handleStudioAiRewrite(
     instruction: "shorten" | "expand" | "compare" | "table" | "quiz"
   ) {
@@ -1730,7 +1779,25 @@ ${link}
                     type="button"
                     onClick={() => { setExportDrawerOpen(false); handleGenerateAIExam(); }}
                     disabled={examLoading || exporting}
-                    className="py-2.5 px-3 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    className="py-2.5 px-3 rounded-2xl bg-teal-500/15 border border-teal-400/40 text-teal-200 font-black text-xs flex items-center j
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleDownloadSrtSubtitles(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Subtitles className="w-3.5 h-3.5 shrink-0" />
+                    <span>ملف ترجمة (.srt)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleCopyYoutubeChapters(); }}
+                    disabled={exporting}
+                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span>فصول يوتيوب</span>
+                  </button>ustify-center gap-1.5 disabled:opacity-50"
                   >
                     {examLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListChecks className="w-3.5 h-3.5 shrink-0" />}
                     <span>امتحان 5 أسئلة AI</span>
