@@ -46,12 +46,15 @@ interface WhiteboardCanvasProps {
   surface: string;
   aspect: "16:9" | "9:16";
   pointerMode: "hand" | "laser" | "none";
-  transitionMode: "zoom" | "pan" | "focus";
+  transitionMode: "zoom" | "pan" | "focus" | "wipe" | "fade" | "flip";
   progress: number;
   brandName?: string;
   fontId?: string;
   paletteId?: string;
   showSubtitles?: boolean;
+  highlightSweep?: boolean;
+  kenBurns?: boolean;
+  showProgressBar?: boolean;
   drawTool?: DrawToolType;
   drawColor?: string;
   calloutText?: string;
@@ -407,6 +410,9 @@ export default function WhiteboardCanvas({
   fontId = "cairo",
   paletteId = "auto",
   showSubtitles = false,
+  highlightSweep = true,
+  kenBurns = true,
+  showProgressBar = true,
   drawTool = "off",
   drawColor = "#ef4444",
   calloutText = "مهم جداً!",
@@ -541,17 +547,28 @@ export default function WhiteboardCanvas({
     ctx.save();
     const enterT = easeOutCubic(p / 0.16);
     if (transitionMode === "zoom") {
-      const s = 0.93 + 0.07 * enterT;
+      const s = 0.91 + 0.09 * enterT;
       ctx.translate(W / 2, H / 2);
       ctx.scale(s, s);
       ctx.translate(-W / 2, -H / 2);
     } else if (transitionMode === "pan") {
-      const dx = (1 - enterT) * 140;
+      const dx = (1 - enterT) * 160;
       ctx.translate(dx, 0);
     } else if (transitionMode === "focus") {
-      const s = 1 + 0.035 * p;
+      const s = 1 + 0.04 * p;
       ctx.translate(W / 2, H / 2);
       ctx.scale(s, s);
+      ctx.translate(-W / 2, -H / 2);
+    } else if (transitionMode === "wipe") {
+      ctx.beginPath();
+      ctx.rect(W * (1 - enterT), 0, W * enterT, H);
+      ctx.clip();
+    } else if (transitionMode === "fade") {
+      ctx.globalAlpha = Math.max(0.15, enterT);
+    } else if (transitionMode === "flip") {
+      const sx = Math.max(0.08, enterT);
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(sx, 1);
       ctx.translate(-W / 2, -H / 2);
     }
 
@@ -570,6 +587,21 @@ export default function WhiteboardCanvas({
 
     ctx.fillStyle = pal.accent;
     ctx.fillRect(W - padX - 180 * enterT, 96, 180 * enterT, 6);
+
+    // Day 43: Animated Highlighter Sweep across title zone
+    if (highlightSweep && slide.layout !== "cover") {
+      const sweepT = easeOutCubic(clamp01((p - 0.14) / 0.36));
+      if (sweepT > 0.01) {
+        const swW = Math.min(contentW * 0.56, 540) * sweepT;
+        const swY = aspect === "9:16" ? 196 : 162;
+        ctx.save();
+        ctx.globalAlpha = pal.isDark ? 0.24 : 0.36;
+        roundRect(ctx, W - padX - swW, swY, swW, 38, 12);
+        ctx.fillStyle = pal.isDark ? "#fbbf24" : "#fde047";
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     const customIcon =
       typeof slide.content?.customIcon === "string"
@@ -1025,6 +1057,178 @@ export default function WhiteboardCanvas({
           }
           ctx.restore();
         }
+      } else if (slide.layout === "chart") {
+        // Day 41: Animated Bar / Pie / Line Chart Slide
+        const chartType = String(slide.content?.chartType || "bar");
+        const rawItems = Array.isArray(slide.content?.chartData)
+          ? (slide.content.chartData as Array<{ label: string; value: number }>)
+          : [];
+        const items =
+          rawItems.length > 0
+            ? rawItems
+            : [
+                { label: "مصر", value: 85 },
+                { label: "السعودية", value: 72 },
+                { label: "المغرب", value: 64 },
+                { label: "الإمارات", value: 91 },
+              ];
+        const chartColors = [pal.accent, pal.accent2, "#10b981", "#ec4899", "#f59e0b", "#38bdf8"];
+        const animP = easeOutCubic(clamp01((p - 0.22) / 0.58));
+        const maxVal = Math.max(1, ...items.map((it) => Number(it.value) || 0));
+        const chartAreaTop = bodyTop + 36;
+        const chartAreaH = aspect === "9:16" ? 560 : 410;
+
+        ctx.save();
+        roundRect(ctx, padX, chartAreaTop - 20, contentW, chartAreaH + 60, 28);
+        ctx.fillStyle = pal.cardBg;
+        ctx.fill();
+        ctx.strokeStyle = pal.cardBorder;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        if (chartType === "pie") {
+          const total = Math.max(1, items.reduce((s, it) => s + Math.max(0, Number(it.value) || 0), 0));
+          const cx = aspect === "9:16" ? W / 2 : padX + contentW * 0.34;
+          const cy = chartAreaTop + chartAreaH * 0.48;
+          const r = aspect === "9:16" ? 180 : 155;
+          let startAngle = -Math.PI / 2;
+
+          items.forEach((it, idx) => {
+            const val = Math.max(0, Number(it.value) || 0);
+            const sliceAngle = (val / total) * Math.PI * 2 * animP;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.arc(cx, cy, r, startAngle, startAngle + sliceAngle);
+            ctx.closePath();
+            ctx.fillStyle = chartColors[idx % chartColors.length];
+            ctx.fill();
+            startAngle += sliceAngle;
+          });
+
+          // Inner donut hole
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 0.48, 0, Math.PI * 2);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+
+          ctx.fillStyle = pal.ink;
+          ctx.font = `900 32px ${fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.fillText(`${Math.round(animP * 100)}%`, cx, cy + 12);
+
+          // Legend
+          const legX = aspect === "9:16" ? W - padX - 80 : W - padX - 60;
+          const legStartY = aspect === "9:16" ? chartAreaTop + chartAreaH - 40 : chartAreaTop + 65;
+          ctx.textAlign = "right";
+          ctx.direction = "rtl";
+          items.slice(0, 6).forEach((it, idx) => {
+            const ly = legStartY + idx * (aspect === "9:16" ? 42 : 52);
+            const col = chartColors[idx % chartColors.length];
+            roundRect(ctx, legX - 24, ly - 18, 24, 24, 6);
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.fillStyle = pal.ink;
+            ctx.font = `800 26px ${fontFamily}`;
+            const pct = Math.round((Math.max(0, Number(it.value) || 0) / total) * 100);
+            ctx.fillText(`${it.label} (${pct}%)`, legX - 38, ly + 2);
+          });
+        } else if (chartType === "line") {
+          const innerPadX = 90;
+          const innerPadY = 50;
+          const plotW = contentW - innerPadX * 2;
+          const plotH = chartAreaH - innerPadY * 2;
+          const plotX = padX + innerPadX;
+          const plotY = chartAreaTop + innerPadY;
+
+          // Subtle horizontal gridlines
+          ctx.strokeStyle = pal.grid;
+          ctx.lineWidth = 2;
+          for (let g = 0; g <= 4; g++) {
+            const gy = plotY + (plotH / 4) * g;
+            ctx.beginPath();
+            ctx.moveTo(plotX, gy);
+            ctx.lineTo(plotX + plotW, gy);
+            ctx.stroke();
+          }
+
+          const pts = items.map((it, idx) => {
+            const px =
+              items.length === 1
+                ? plotX + plotW / 2
+                : plotX + (plotW / (items.length - 1)) * idx;
+            const norm = Math.max(0, Number(it.value) || 0) / maxVal;
+            const py = plotY + plotH - norm * plotH * animP;
+            return { x: px, y: py, label: it.label, value: Number(it.value) || 0 };
+          });
+
+          const visibleCount = Math.max(1, Math.ceil(pts.length * animP));
+          ctx.beginPath();
+          pts.slice(0, visibleCount).forEach((pt, i) => {
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.strokeStyle = pal.accent;
+          ctx.lineWidth = 7;
+          ctx.lineJoin = "round";
+          ctx.stroke();
+
+          pts.slice(0, visibleCount).forEach((pt, idx) => {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 12, 0, Math.PI * 2);
+            ctx.fillStyle = chartColors[idx % chartColors.length];
+            ctx.fill();
+            ctx.strokeStyle = pal.cardBg;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            ctx.fillStyle = pal.ink;
+            ctx.font = `900 26px ${fontFamily}`;
+            ctx.textAlign = "center";
+            ctx.fillText(String(Math.round(pt.value * animP)), pt.x, pt.y - 22);
+            ctx.fillStyle = pal.subInk;
+            ctx.font = `700 24px ${fontFamily}`;
+            ctx.fillText(pt.label, pt.x, plotY + plotH + 38, 130);
+          });
+        } else {
+          // Animated Bar Chart (default)
+          const count = Math.min(6, items.length);
+          const innerPadX = 70;
+          const plotW = contentW - innerPadX * 2;
+          const barSlot = plotW / count;
+          const barW = Math.min(110, barSlot * 0.62);
+          const baseLineY = chartAreaTop + chartAreaH - 50;
+          const maxBarH = chartAreaH - 120;
+
+          ctx.strokeStyle = pal.cardBorder;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(padX + innerPadX, baseLineY);
+          ctx.lineTo(W - padX - innerPadX, baseLineY);
+          ctx.stroke();
+
+          items.slice(0, count).forEach((it, idx) => {
+            const val = Math.max(0, Number(it.value) || 0);
+            const ratio = val / maxVal;
+            const barH = Math.max(12, ratio * maxBarH * animP);
+            const bx = padX + innerPadX + barSlot * idx + (barSlot - barW) / 2;
+            const by = baseLineY - barH;
+            const col = chartColors[idx % chartColors.length];
+
+            roundRect(ctx, bx, by, barW, barH, 16);
+            ctx.fillStyle = col;
+            ctx.fill();
+
+            ctx.fillStyle = pal.ink;
+            ctx.font = `900 28px ${fontFamily}`;
+            ctx.textAlign = "center";
+            ctx.fillText(String(Math.round(val * animP)), bx + barW / 2, by - 14);
+
+            ctx.fillStyle = pal.subInk;
+            ctx.font = `800 24px ${fontFamily}`;
+            ctx.fillText(it.label, bx + barW / 2, baseLineY + 38, barSlot - 10);
+          });
+        }
+        ctx.restore();
       } else if (slide.layout === "stats") {
         const stats = Array.isArray(slide.content?.stats)
           ? (slide.content.stats as Array<{ value: string; label: string }>)
@@ -1131,9 +1335,14 @@ export default function WhiteboardCanvas({
         );
         const dw = customImg.naturalWidth * scale;
         const dh = customImg.naturalHeight * scale;
-        const dx = cardX + (cardW - dw) / 2;
-        const dy = cardY + (cardH - dh) / 2;
-        ctx.drawImage(customImg, dx, dy, dw, dh);
+        const kbScale = kenBurns ? 1 + 0.08 * p : 1;
+        const kbPanX = kenBurns ? (p - 0.5) * 24 : 0;
+        const kbPanY = kenBurns ? (p - 0.5) * 14 : 0;
+        const kw = dw * kbScale;
+        const kh = dh * kbScale;
+        const dx = cardX + (cardW - kw) / 2 - kbPanX;
+        const dy = cardY + (cardH - kh) / 2 - kbPanY;
+        ctx.drawImage(customImg, dx, dy, kw, kh);
         ctx.restore();
       }
     }
@@ -1145,6 +1354,26 @@ export default function WhiteboardCanvas({
     renderAnnotationStrokes(ctx, savedAnnotations, W, H, annReveal, fontFamily);
     if (liveStroke) {
       renderAnnotationStrokes(ctx, [liveStroke], W, H, 1, fontFamily);
+    }
+
+    // Day 45: Top YouTube-style Animated Lesson Progress Bar
+    if (showProgressBar && totalSlides > 0) {
+      const globalProgress = clamp01((slideIndex + p) / totalSlides);
+      const barH = 10;
+      ctx.save();
+      ctx.fillStyle = pal.isDark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.1)";
+      ctx.fillRect(0, 0, W, barH);
+      const barGrad = ctx.createLinearGradient(W, 0, 0, 0);
+      barGrad.addColorStop(0, pal.accent);
+      barGrad.addColorStop(1, pal.accent2);
+      ctx.fillStyle = barGrad;
+      const fillW = W * globalProgress;
+      ctx.fillRect(W - fillW, 0, fillW, barH);
+      ctx.beginPath();
+      ctx.arc(W - fillW, barH / 2, 7, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.restore();
     }
 
     // Day 24: Burn-In Dynamic Arabic Subtitles from speaker_notes
@@ -1212,6 +1441,9 @@ export default function WhiteboardCanvas({
     fontId,
     paletteId,
     showSubtitles,
+    highlightSweep,
+    kenBurns,
+    showProgressBar,
     liveStroke,
     imgRev,
     slideImgSrc,

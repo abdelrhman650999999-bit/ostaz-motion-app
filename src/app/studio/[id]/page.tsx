@@ -88,6 +88,7 @@ const LAYOUT_LABELS: Record<string, string> = {
   rule: "قاعدة / قانون",
   mindmap: "خريطة ذهنية",
   bilingual: "عربي + English",
+  chart: "رسم بياني متحرك",
   stats: "حقائق وأرقام",
   quiz: "سؤال تفاعلي",
 };
@@ -152,7 +153,11 @@ export default function StudioPage() {
   const [surface, setSurface] = useState("whiteboard");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
   const [pointerMode, setPointerMode] = useState<"hand" | "laser" | "none">("hand");
-  const [transitionMode, setTransitionMode] = useState<"zoom" | "pan" | "focus">("zoom");
+  const [transitionMode, setTransitionMode] = useState<"zoom" | "pan" | "focus" | "wipe" | "fade" | "flip">("zoom");
+  // Days 43-45: Cinematic Motion toggles (ON by default for instant WOW)
+  const [highlightSweep, setHighlightSweep] = useState(true);
+  const [kenBurns, setKenBurns] = useState(true);
+  const [showProgressBar, setShowProgressBar] = useState(true);
   const [dialect, setDialect] = useState<"egyptian" | "msa">("egyptian");
   const [sfxEnabled, setSfxEnabled] = useState(true);
 
@@ -233,7 +238,11 @@ export default function StudioPage() {
           : "hand"
       );
       setTransitionMode(
-        ls.transition_mode === "pan" || ls.transition_mode === "focus"
+        ls.transition_mode === "pan" ||
+          ls.transition_mode === "focus" ||
+          ls.transition_mode === "wipe" ||
+          ls.transition_mode === "fade" ||
+          ls.transition_mode === "flip"
           ? ls.transition_mode
           : "zoom"
       );
@@ -1612,6 +1621,9 @@ ${seoPack.hashtags.join(" ")}`}
               fontId={fontId}
               paletteId={paletteId}
               showSubtitles={showSubtitles}
+              highlightSweep={highlightSweep}
+              kenBurns={kenBurns}
+              showProgressBar={showProgressBar}
               drawTool={drawTool}
               drawColor={drawColor}
               calloutText={calloutText}
@@ -1879,12 +1891,15 @@ ${seoPack.hashtags.join(" ")}`}
               ))}
             </div>
 
-            <div className="flex items-center gap-1 bg-[#0b1120] p-1 rounded-xl border border-[#2a3f66]">
+            <div className="flex flex-wrap items-center gap-1 bg-[#0b1120] p-1 rounded-xl border border-[#2a3f66]">
               {(
                 [
                   ["zoom", "🔍 زووم"],
                   ["pan", "🎥 بان"],
                   ["focus", "🎯 فوكس"],
+                  ["wipe", "⚡ مسح"],
+                  ["fade", "🌫 تلاشي"],
+                  ["flip", "🔄 قلب"],
                 ] as const
               ).map(([t, label]) => (
                 <button
@@ -2042,6 +2057,39 @@ ${seoPack.hashtags.join(" ")}`}
                 >
                   <Mic2 className="w-3.5 h-3.5" />
                   {enhanceVoice ? "تحسين صوت المدرس (Studio): مفعّل ✓" : "تحسين صوت المدرس: مغلق"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHighlightSweep((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                    highlightSweep
+                      ? "bg-yellow-500/20 border-yellow-400 text-yellow-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  {highlightSweep ? "🖍 تظليل فوسفوري حي: مفعّل ✓" : "تظليل فوسفوري حي: مغلق"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKenBurns((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                    kenBurns
+                      ? "bg-sky-500/20 border-sky-400 text-sky-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  {kenBurns ? "🎬 زووم الخرائط (Ken Burns): مفعّل ✓" : "زووم الخرائط: مغلق"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowProgressBar((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                    showProgressBar
+                      ? "bg-purple-500/20 border-purple-400 text-purple-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  {showProgressBar ? "📊 شريط تقدم الحلقة: مفعّل ✓" : "شريط تقدم الحلقة: مغلق"}
                 </button>
               </div>
               <div className="pt-2 border-t border-[#1e2d4a] flex flex-col gap-2">
@@ -2490,6 +2538,73 @@ ${seoPack.hashtags.join(" ")}`}
                   placeholder={"الجبال\nالهضاب\nالسهول الفيضية\nالسهول الساحلية"}
                   className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] p-3 text-sm text-white"
                 />
+              </div>
+            )}
+
+            {active.layout === "chart" && (
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-amber-300">نوع الرسم البياني:</span>
+                  {(
+                    [
+                      ["bar", "📊 أعمدة"],
+                      ["pie", "🥧 دائرة نسب"],
+                      ["line", "📈 منحنى"],
+                    ] as const
+                  ).map(([ct, lbl]) => {
+                    const cur = String(active.content?.chartType || "bar");
+                    return (
+                      <button
+                        key={ct}
+                        type="button"
+                        onClick={() =>
+                          updateContent({ chartType: ct })
+                        }
+                        className={`px-2.5 py-1 rounded-xl text-xs font-black border ${
+                          cur === ct
+                            ? "bg-amber-500 text-slate-950 border-amber-400"
+                            : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="flex flex-col gap-1 text-xs font-bold text-slate-300">
+                  البيانات (سطر لكل قيمة بصيغة: الاسم,الرقم):
+                  <textarea
+                    rows={4}
+                    defaultValue={(
+                      (Array.isArray(active.content?.chartData) && active.content.chartData.length > 0
+                        ? (active.content.chartData as Array<{ label: string; value: number }>)
+                        : [
+                            { label: "مصر", value: 85 },
+                            { label: "السعودية", value: 72 },
+                            { label: "المغرب", value: 64 },
+                            { label: "الإمارات", value: 91 },
+                          ])
+                    )
+                      .map((it) => `${it.label},${it.value}`)
+                      .join("\n")}
+                    onChange={(e) => {
+                      const parsed = e.target.value
+                        .split("\n")
+                        .map((line) => line.trim())
+                        .filter(Boolean)
+                        .slice(0, 6)
+                        .map((line) => {
+                          const [label, val] = line.split(/[,،:]/);
+                          return {
+                            label: (label || "عنصر").trim(),
+                            value: Math.max(0, Number(String(val || "0").replace(/[^\d.]/g, "")) || 0),
+                          };
+                        });
+                      updateContent({ chartData: parsed });
+                    }}
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] p-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                  />
+                </label>
               </div>
             )}
 
