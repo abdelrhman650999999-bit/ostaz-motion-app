@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+const CANDIDATE_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"];
+
 export async function POST(req: Request) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -129,35 +131,40 @@ ${toneInstruction}
       });
     }
 
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.5,
-          },
-        }),
-      }
-    );
+    let lastError = "فشل الاتصال بـ Gemini API";
+    for (const model of CANDIDATE_MODELS) {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.5,
+            },
+          }),
+        }
+      );
 
-    const data = await resp.json();
-    if (!resp.ok) {
-      const apiErr = data?.error?.message || "فشل الاتصال بـ Gemini API";
-      return NextResponse.json({ error: apiErr }, { status: 502 });
+      const data = await resp.json();
+      if (!resp.ok) {
+        lastError = data?.error?.message || lastError;
+        continue;
+      }
+
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      const cleaned = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      return NextResponse.json({ ...parsed, model });
     }
 
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const cleaned = rawText
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-    const parsed = JSON.parse(cleaned);
-    return NextResponse.json(parsed);
+    return NextResponse.json({ error: lastError }, { status: 502 });
   } catch (err: unknown) {
     return NextResponse.json(
       {
