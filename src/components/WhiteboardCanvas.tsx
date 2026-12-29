@@ -1,0 +1,762 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { drawProgressiveStrokeIcon, pickIconForLayout } from "@/lib/strokeIcons";
+
+export interface CanvasSlide {
+  id: string;
+  order_index: number;
+  layout: string;
+  duration: number;
+  title: string;
+  subtitle: string;
+  speaker_notes: string;
+  content: Record<string, unknown>;
+}
+
+interface WhiteboardCanvasProps {
+  slide: CanvasSlide;
+  slideIndex: number;
+  totalSlides: number;
+  subject: string;
+  surface: string;
+  aspect: "16:9" | "9:16";
+  pointerMode: "hand" | "laser" | "none";
+  transitionMode: "zoom" | "pan" | "focus";
+  progress: number; // 0..1
+  brandName?: string;
+}
+
+interface ThemePalette {
+  bg1: string;
+  bg2: string;
+  grid: string;
+  ink: string;
+  subInk: string;
+  accent: string;
+  accent2: string;
+  cardBg: string;
+  cardBorder: string;
+  isDark: boolean;
+}
+
+function getPalette(surface: string): ThemePalette {
+  if (surface === "chalkboard") {
+    return {
+      bg1: "#143d29",
+      bg2: "#0d2a1c",
+      grid: "rgba(255,255,255,0.04)",
+      ink: "#fef9e7",
+      subInk: "#a7f3d0",
+      accent: "#fbbf24",
+      accent2: "#38bdf8",
+      cardBg: "rgba(6, 30, 19, 0.58)",
+      cardBorder: "rgba(110, 231, 183, 0.35)",
+      isDark: true,
+    };
+  }
+  if (surface === "cinema") {
+    return {
+      bg1: "#0f172a",
+      bg2: "#070b14",
+      grid: "rgba(56,189,248,0.05)",
+      ink: "#f8fafc",
+      subInk: "#fbbf24",
+      accent: "#f59e0b",
+      accent2: "#38bdf8",
+      cardBg: "rgba(30, 41, 59, 0.72)",
+      cardBorder: "rgba(245, 158, 11, 0.32)",
+      isDark: true,
+    };
+  }
+  return {
+    bg1: "#ffffff",
+    bg2: "#f1f5f9",
+    grid: "rgba(15,23,42,0.06)",
+    ink: "#0f172a",
+    subInk: "#475569",
+    accent: "#ea580c",
+    accent2: "#0284c7",
+    cardBg: "rgba(241, 245, 249, 0.92)",
+    cardBorder: "rgba(148, 163, 184, 0.45)",
+    isDark: false,
+  };
+}
+
+function clamp01(v: number) {
+  return Math.max(0, Math.min(1, v));
+}
+
+function easeOutCubic(t: number) {
+  const c = clamp01(t);
+  return 1 - Math.pow(1 - c, 3);
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// Smooth RTL text reveal so Arabic ligatures stay 100% intact while hand writes right-to-left
+function drawRevealRTLText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  rightX: number,
+  y: number,
+  maxWidth: number,
+  reveal: number,
+  align: "right" | "center" = "right"
+): { tipX: number; tipY: number; active: boolean } {
+  const r = clamp01(reveal);
+  if (r <= 0 || !text) return { tipX: rightX, tipY: y, active: false };
+
+  const measured = Math.min(maxWidth, ctx.measureText(text).width + 16);
+  const startRight = align === "center" ? rightX + measured / 2 : rightX;
+  const clipW = measured * r;
+  const clipLeft = startRight - clipW;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(clipLeft - 8, y - 90, clipW + 16, 150);
+  ctx.clip();
+  ctx.textAlign = align;
+  ctx.direction = "rtl";
+  ctx.fillText(text, rightX, y, maxWidth);
+  ctx.restore();
+
+  return {
+    tipX: clipLeft,
+    tipY: y - 8,
+    active: r > 0.01 && r < 0.99,
+  };
+}
+
+function drawHandPointer(
+  ctx: CanvasRenderingContext2D,
+  tipX: number,
+  tipY: number,
+  surface: string,
+  timePhase: number
+) {
+  const wobbleX = Math.sin(timePhase * 28) * 3;
+  const wobbleY = Math.cos(timePhase * 34) * 3;
+  const x = tipX + wobbleX;
+  const y = tipY + wobbleY;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Subtle shadow
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetX = 6;
+  ctx.shadowOffsetY = 12;
+
+  // Marker or Chalk body angled at ~42 degrees down-right
+  ctx.rotate(0.68);
+  const isChalk = surface === "chalkboard";
+  if (isChalk) {
+    roundRect(ctx, -6, 0, 12, 72, 4);
+    ctx.fillStyle = "#fef3c7";
+    ctx.fill();
+  } else {
+    // Marker tip
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-7, 18);
+    ctx.lineTo(7, 18);
+    ctx.closePath();
+    ctx.fillStyle = surface === "cinema" ? "#f59e0b" : "#1e293b";
+    ctx.fill();
+    // Marker barrel
+    roundRect(ctx, -10, 16, 20, 92, 6);
+    ctx.fillStyle = "#0f172a";
+    ctx.fill();
+    roundRect(ctx, -10, 16, 20, 22, 4);
+    ctx.fillStyle = surface === "cinema" ? "#f59e0b" : "#ea580c";
+    ctx.fill();
+  }
+
+  // Stylized warm teacher hand gripping the marker
+  ctx.fillStyle = "#f1c27d";
+  ctx.strokeStyle = "#c68642";
+  ctx.lineWidth = 3;
+
+  // Palm
+  roundRect(ctx, -22, 42, 64, 72, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  // Thumb wrapping over barrel
+  roundRect(ctx, -26, 36, 30, 18, 9);
+  ctx.fill();
+  ctx.stroke();
+
+  // Index finger near tip
+  roundRect(ctx, 2, 28, 18, 40, 9);
+  ctx.fill();
+  ctx.stroke();
+
+  // Shirt cuff
+  roundRect(ctx, -24, 108, 72, 46, 10);
+  ctx.fillStyle = "#1e3a8a";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawLaserPointer(
+  ctx: CanvasRenderingContext2D,
+  tipX: number,
+  tipY: number
+) {
+  ctx.save();
+  const grad = ctx.createRadialGradient(tipX, tipY, 2, tipX, tipY, 34);
+  grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+  grad.addColorStop(0.25, "rgba(239, 68, 68, 0.95)");
+  grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(tipX, tipY, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+export default function WhiteboardCanvas({
+  slide,
+  slideIndex,
+  totalSlides,
+  subject,
+  surface,
+  aspect,
+  pointerMode,
+  transitionMode,
+  progress,
+  brandName = "أستاذ موشن PRO",
+}: WhiteboardCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const W = aspect === "9:16" ? 1080 : 1920;
+    const H = aspect === "9:16" ? 1920 : 1080;
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+
+    const pal = getPalette(surface);
+    const p = clamp01(progress);
+
+    // 1. Background Surface
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, pal.bg1);
+    bgGrad.addColorStop(1, pal.bg2);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle Studio Dot Grid
+    ctx.fillStyle = pal.grid;
+    const step = 48;
+    for (let gx = step; gx < W; gx += step) {
+      for (let gy = step; gy < H; gy += step) {
+        ctx.fillRect(gx, gy, 3, 3);
+      }
+    }
+
+    // Chalkboard wooden tray bottom accent
+    if (surface === "chalkboard") {
+      ctx.fillStyle = "#5c3a21";
+      ctx.fillRect(0, H - 22, W, 22);
+    }
+
+    // 2. Camera Transition Transform (VideoScribe / Prezi feel)
+    ctx.save();
+    const enterT = easeOutCubic(p / 0.16);
+    if (transitionMode === "zoom") {
+      const s = 0.93 + 0.07 * enterT;
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(s, s);
+      ctx.translate(-W / 2, -H / 2);
+    } else if (transitionMode === "pan") {
+      const dx = (1 - enterT) * 140;
+      ctx.translate(dx, 0);
+    } else if (transitionMode === "focus") {
+      const s = 1 + 0.035 * p;
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(s, s);
+      ctx.translate(-W / 2, -H / 2);
+    }
+
+    const padX = aspect === "9:16" ? 72 : 110;
+    const contentW = W - padX * 2;
+    let activeTip: { tipX: number; tipY: number } | null = null;
+
+    // Header Bar
+    ctx.font = `700 ${aspect === "9:16" ? 32 : 28}px Cairo, sans-serif`;
+    ctx.fillStyle = pal.subInk;
+    ctx.textAlign = "right";
+    ctx.direction = "rtl";
+    ctx.fillText(subject || brandName, W - padX, 76);
+
+    ctx.textAlign = "left";
+    ctx.fillText(`شريحة ${slideIndex + 1} / ${totalSlides}`, padX, 76);
+
+    // Accent Top Rule
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(W - padX - 180 * enterT, 96, 180 * enterT, 6);
+
+    const iconKey = pickIconForLayout(slide.layout, subject);
+
+    // 3. Layout Rendering
+    if (slide.layout === "cover") {
+      const iconSize = aspect === "9:16" ? 260 : 220;
+      const iconProg = clamp01(p / 0.35);
+      const iconTip = drawProgressiveStrokeIcon(
+        ctx,
+        iconKey,
+        W / 2 - iconSize / 2,
+        aspect === "9:16" ? 420 : 190,
+        iconSize,
+        iconProg,
+        pal.accent,
+        8
+      );
+      if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
+
+      ctx.font = `900 ${aspect === "9:16" ? 78 : 84}px Cairo, sans-serif`;
+      ctx.fillStyle = pal.ink;
+      const titleY = aspect === "9:16" ? 820 : 540;
+      const tRes = drawRevealRTLText(
+        ctx,
+        slide.title,
+        W / 2,
+        titleY,
+        contentW,
+        (p - 0.3) / 0.35,
+        "center"
+      );
+      if (tRes.active) activeTip = tRes;
+
+      // Decorative underline sweep
+      const lineP = easeOutCubic((p - 0.58) / 0.14);
+      if (lineP > 0) {
+        const lw = Math.min(540, contentW * 0.5) * lineP;
+        ctx.fillStyle = pal.accent;
+        roundRect(ctx, W / 2 - lw / 2, titleY + 34, lw, 10, 5);
+        ctx.fill();
+      }
+
+      if (slide.subtitle) {
+        ctx.font = `700 ${aspect === "9:16" ? 44 : 42}px Cairo, sans-serif`;
+        ctx.fillStyle = pal.subInk;
+        const sRes = drawRevealRTLText(
+          ctx,
+          slide.subtitle,
+          W / 2,
+          titleY + 120,
+          contentW,
+          (p - 0.65) / 0.25,
+          "center"
+        );
+        if (sRes.active) activeTip = sRes;
+      }
+    } else {
+      // Standard Slide Header + Icon
+      const iconSize = aspect === "9:16" ? 130 : 120;
+      const iconProg = clamp01(p / 0.2);
+      const iconTip = drawProgressiveStrokeIcon(
+        ctx,
+        iconKey,
+        padX,
+        130,
+        iconSize,
+        iconProg,
+        pal.accent,
+        6
+      );
+      if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
+
+      ctx.font = `900 ${aspect === "9:16" ? 60 : 62}px Cairo, sans-serif`;
+      ctx.fillStyle = pal.ink;
+      const tRes = drawRevealRTLText(
+        ctx,
+        slide.title,
+        W - padX,
+        200,
+        contentW - iconSize - 36,
+        (p - 0.08) / 0.2,
+        "right"
+      );
+      if (tRes.active) activeTip = tRes;
+
+      if (slide.subtitle) {
+        ctx.font = `700 ${aspect === "9:16" ? 36 : 34}px Cairo, sans-serif`;
+        ctx.fillStyle = pal.subInk;
+        const sRes = drawRevealRTLText(
+          ctx,
+          slide.subtitle,
+          W - padX,
+          260,
+          contentW - iconSize - 36,
+          (p - 0.22) / 0.14,
+          "right"
+        );
+        if (sRes.active) activeTip = sRes;
+      }
+
+      const bodyTop = 330;
+
+      if (slide.layout === "bullets") {
+        const bullets = Array.isArray(slide.content?.bullets)
+          ? (slide.content.bullets as string[])
+          : [];
+        const rowH = aspect === "9:16" ? 190 : 145;
+        bullets.slice(0, 4).forEach((b, i) => {
+          const segStart = 0.3 + i * 0.16;
+          const itemP = clamp01((p - segStart) / 0.16);
+          if (itemP <= 0) return;
+
+          const y = bodyTop + i * (rowH + 24);
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(itemP);
+          roundRect(ctx, padX, y, contentW, rowH, 24);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.cardBorder;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // Number badge
+          ctx.fillStyle = i % 2 === 0 ? pal.accent : pal.accent2;
+          ctx.beginPath();
+          ctx.arc(W - padX - 58, y + rowH / 2, 32, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "900 32px Cairo, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(String(i + 1), W - padX - 58, y + rowH / 2 + 11);
+          ctx.restore();
+
+          ctx.font = `700 ${aspect === "9:16" ? 40 : 40}px Cairo, sans-serif`;
+          ctx.fillStyle = pal.ink;
+          const res = drawRevealRTLText(
+            ctx,
+            b,
+            W - padX - 114,
+            y + rowH / 2 + 13,
+            contentW - 140,
+            itemP,
+            "right"
+          );
+          if (res.active) activeTip = res;
+        });
+      } else if (slide.layout === "compare") {
+        const leftTitle = String(slide.content?.leftTitle || "الطرف الأول");
+        const rightTitle = String(slide.content?.rightTitle || "الطرف الثاني");
+        const leftItems = Array.isArray(slide.content?.leftItems)
+          ? (slide.content.leftItems as string[])
+          : [];
+        const rightItems = Array.isArray(slide.content?.rightItems)
+          ? (slide.content.rightItems as string[])
+          : [];
+
+        const colW = (contentW - 48) / 2;
+        const cardH = aspect === "9:16" ? 760 : 580;
+
+        // Right Column (First in RTL)
+        const c1P = clamp01((p - 0.3) / 0.3);
+        if (c1P > 0) {
+          const rx = W - padX - colW;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(c1P);
+          roundRect(ctx, rx, bodyTop, colW, cardH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.accent;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = "900 42px Cairo, sans-serif";
+          ctx.fillStyle = pal.accent;
+          const r1 = drawRevealRTLText(ctx, leftTitle, rx + colW - 34, bodyTop + 72, colW - 68, c1P, "right");
+          if (r1.active) activeTip = r1;
+
+          ctx.font = "700 34px Cairo, sans-serif";
+          ctx.fillStyle = pal.ink;
+          leftItems.slice(0, 4).forEach((it, idx) => {
+            const r = drawRevealRTLText(
+              ctx,
+              `• ${it}`,
+              rx + colW - 34,
+              bodyTop + 160 + idx * 96,
+              colW - 68,
+              (c1P - idx * 0.2) / 0.4,
+              "right"
+            );
+            if (r.active) activeTip = r;
+          });
+        }
+
+        // Left Column (Second in RTL)
+        const c2P = clamp01((p - 0.58) / 0.32);
+        if (c2P > 0) {
+          const lx = padX;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(c2P);
+          roundRect(ctx, lx, bodyTop, colW, cardH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.accent2;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = "900 42px Cairo, sans-serif";
+          ctx.fillStyle = pal.accent2;
+          const r2 = drawRevealRTLText(ctx, rightTitle, lx + colW - 34, bodyTop + 72, colW - 68, c2P, "right");
+          if (r2.active) activeTip = r2;
+
+          ctx.font = "700 34px Cairo, sans-serif";
+          ctx.fillStyle = pal.ink;
+          rightItems.slice(0, 4).forEach((it, idx) => {
+            const r = drawRevealRTLText(
+              ctx,
+              `• ${it}`,
+              lx + colW - 34,
+              bodyTop + 160 + idx * 96,
+              colW - 68,
+              (c2P - idx * 0.2) / 0.4,
+              "right"
+            );
+            if (r.active) activeTip = r;
+          });
+        }
+      } else if (slide.layout === "timeline") {
+        const steps = Array.isArray(slide.content?.steps)
+          ? (slide.content.steps as string[])
+          : [];
+        const count = Math.max(1, Math.min(3, steps.length));
+        const boxW = (contentW - (count - 1) * 36) / count;
+        const boxH = aspect === "9:16" ? 560 : 440;
+
+        steps.slice(0, 3).forEach((st, i) => {
+          const sp = clamp01((p - (0.3 + i * 0.2)) / 0.2);
+          if (sp <= 0) return;
+          // RTL order: step 0 on right
+          const x = W - padX - boxW * (i + 1) - i * 36;
+          const y = bodyTop + 40;
+
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(sp);
+          roundRect(ctx, x, y, boxW, boxH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.cardBorder;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.fillStyle = pal.accent;
+          ctx.beginPath();
+          ctx.arc(x + boxW / 2, y + 74, 42, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "900 40px Cairo, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(String(i + 1), x + boxW / 2, y + 88);
+          ctx.restore();
+
+          ctx.font = "700 36px Cairo, sans-serif";
+          ctx.fillStyle = pal.ink;
+          const res = drawRevealRTLText(
+            ctx,
+            st,
+            x + boxW / 2,
+            y + 220,
+            boxW - 44,
+            sp,
+            "center"
+          );
+          if (res.active) activeTip = res;
+        });
+      } else if (slide.layout === "rule") {
+        const rp = clamp01((p - 0.3) / 0.45);
+        if (rp > 0) {
+          const boxH = aspect === "9:16" ? 560 : 420;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(rp);
+          roundRect(ctx, padX, bodyTop + 40, contentW, boxH, 34);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.accent;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = `900 ${aspect === "9:16" ? 54 : 58}px Cairo, sans-serif`;
+          ctx.fillStyle = pal.ink;
+          const r1 = drawRevealRTLText(
+            ctx,
+            String(slide.content?.formula || ""),
+            W / 2,
+            bodyTop + 210,
+            contentW - 80,
+            rp,
+            "center"
+          );
+          if (r1.active) activeTip = r1;
+
+          if (slide.content?.example) {
+            ctx.font = `700 ${aspect === "9:16" ? 38 : 38}px Cairo, sans-serif`;
+            ctx.fillStyle = pal.accent2;
+            const r2 = drawRevealRTLText(
+              ctx,
+              `مثال: ${String(slide.content.example)}`,
+              W / 2,
+              bodyTop + 330,
+              contentW - 80,
+              (p - 0.65) / 0.25,
+              "center"
+            );
+            if (r2.active) activeTip = r2;
+          }
+        }
+      } else if (slide.layout === "stats") {
+        const stats = Array.isArray(slide.content?.stats)
+          ? (slide.content.stats as Array<{ value: string; label: string }>)
+          : [];
+        const count = Math.max(1, Math.min(3, stats.length));
+        const boxW = (contentW - (count - 1) * 32) / count;
+        const boxH = 420;
+        stats.slice(0, 3).forEach((st, i) => {
+          const sp = clamp01((p - (0.3 + i * 0.18)) / 0.2);
+          if (sp <= 0) return;
+          const x = W - padX - boxW * (i + 1) - i * 32;
+          const y = bodyTop + 60;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(sp);
+          roundRect(ctx, x, y, boxW, boxH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.accent;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = "900 72px Cairo, sans-serif";
+          ctx.fillStyle = pal.accent;
+          const r1 = drawRevealRTLText(ctx, st.value, x + boxW / 2, y + 185, boxW - 36, sp, "center");
+          if (r1.active) activeTip = r1;
+
+          ctx.font = "700 34px Cairo, sans-serif";
+          ctx.fillStyle = pal.ink;
+          drawRevealRTLText(ctx, st.label, x + boxW / 2, y + 290, boxW - 36, sp, "center");
+        });
+      } else if (slide.layout === "quiz") {
+        const qText = String(slide.content?.quizQ || "");
+        const opts = Array.isArray(slide.content?.quizOpts)
+          ? (slide.content.quizOpts as string[])
+          : [];
+        const correct = Number(slide.content?.quizCorrect ?? 0);
+        const revealAnswer = p >= 0.78;
+
+        ctx.font = `900 ${aspect === "9:16" ? 44 : 46}px Cairo, sans-serif`;
+        ctx.fillStyle = pal.ink;
+        const qRes = drawRevealRTLText(
+          ctx,
+          qText,
+          W - padX,
+          bodyTop + 44,
+          contentW,
+          (p - 0.26) / 0.18,
+          "right"
+        );
+        if (qRes.active) activeTip = qRes;
+
+        opts.slice(0, 3).forEach((opt, i) => {
+          const op = clamp01((p - (0.42 + i * 0.11)) / 0.12);
+          if (op <= 0) return;
+          const y = bodyTop + 115 + i * 150;
+          const isWinner = revealAnswer && i === correct;
+
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(op);
+          roundRect(ctx, padX, y, contentW, 122, 24);
+          ctx.fillStyle = isWinner ? "rgba(16, 185, 129, 0.25)" : pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = isWinner ? "#10b981" : pal.cardBorder;
+          ctx.lineWidth = isWinner ? 6 : 3;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.font = "700 38px Cairo, sans-serif";
+          ctx.fillStyle = isWinner ? "#10b981" : pal.ink;
+          const r = drawRevealRTLText(
+            ctx,
+            `${isWinner ? "✓ " : `${i + 1}) `}${opt}`,
+            W - padX - 36,
+            y + 74,
+            contentW - 72,
+            op,
+            "right"
+          );
+          if (r.active) activeTip = r;
+        });
+      }
+    }
+
+    // Footer Brand Watermark
+    ctx.font = "700 24px Cairo, sans-serif";
+    ctx.fillStyle = pal.subInk;
+    ctx.globalAlpha = 0.6;
+    ctx.textAlign = "right";
+    ctx.fillText(brandName, W - padX, H - 44);
+    ctx.globalAlpha = 1;
+
+    // 4. Active Drawing Hand or Laser Pointer
+    if (activeTip && pointerMode === "hand") {
+      drawHandPointer(ctx, activeTip.tipX, activeTip.tipY, surface, p);
+    } else if (activeTip && pointerMode === "laser") {
+      drawLaserPointer(ctx, activeTip.tipX, activeTip.tipY);
+    }
+
+    ctx.restore();
+  }, [
+    slide,
+    slideIndex,
+    totalSlides,
+    subject,
+    surface,
+    aspect,
+    pointerMode,
+    transitionMode,
+    progress,
+    brandName,
+  ]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className={`w-full rounded-3xl border-2 border-[#2a3f66] shadow-2xl bg-black ${
+        aspect === "9:16" ? "max-w-[300px] mx-auto aspect-[9/16]" : "aspect-video"
+      }`}
+    />
+  );
+}
