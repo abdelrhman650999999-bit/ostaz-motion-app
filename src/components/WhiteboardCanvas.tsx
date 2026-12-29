@@ -2,11 +2,29 @@
 
 import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { drawProgressiveStrokeIcon, pickIconForLayout } from "@/lib/strokeIcons";
+import {
+  extractStackedFraction,
+  formatScientificText,
+} from "@/lib/formulaFormatter";
+import {
+  getPaletteOption,
+  resolveRuntimeCanvasFont,
+} from "@/lib/studioThemes";
+
+export type DrawToolType =
+  | "off"
+  | "pen"
+  | "highlighter"
+  | "arrow"
+  | "circle"
+  | "rect"
+  | "callout";
 
 export interface AnnotationStroke {
-  tool: "pen" | "highlighter";
+  tool: Exclude<DrawToolType, "off">;
   color: string;
   points: Array<{ x: number; y: number }>;
+  label?: string;
 }
 
 export interface CanvasSlide {
@@ -31,8 +49,11 @@ interface WhiteboardCanvasProps {
   transitionMode: "zoom" | "pan" | "focus";
   progress: number;
   brandName?: string;
-  drawTool?: "off" | "pen" | "highlighter";
+  fontId?: string;
+  paletteId?: string;
+  drawTool?: DrawToolType;
   drawColor?: string;
+  calloutText?: string;
   onAddAnnotation?: (stroke: AnnotationStroke) => void;
   externalCanvasRef?: MutableRefObject<HTMLCanvasElement | null>;
 }
@@ -50,9 +71,10 @@ interface ThemePalette {
   isDark: boolean;
 }
 
-function getPalette(surface: string): ThemePalette {
+function getPalette(surface: string, paletteId?: string): ThemePalette {
+  let base: ThemePalette;
   if (surface === "chalkboard") {
-    return {
+    base = {
       bg1: "#143d29",
       bg2: "#0d2a1c",
       grid: "rgba(255,255,255,0.04)",
@@ -64,9 +86,8 @@ function getPalette(surface: string): ThemePalette {
       cardBorder: "rgba(110, 231, 183, 0.35)",
       isDark: true,
     };
-  }
-  if (surface === "cinema") {
-    return {
+  } else if (surface === "cinema") {
+    base = {
       bg1: "#0f172a",
       bg2: "#070b14",
       grid: "rgba(56,189,248,0.05)",
@@ -78,19 +99,30 @@ function getPalette(surface: string): ThemePalette {
       cardBorder: "rgba(245, 158, 11, 0.32)",
       isDark: true,
     };
+  } else {
+    base = {
+      bg1: "#ffffff",
+      bg2: "#f1f5f9",
+      grid: "rgba(15,23,42,0.06)",
+      ink: "#0f172a",
+      subInk: "#475569",
+      accent: "#ea580c",
+      accent2: "#0284c7",
+      cardBg: "rgba(241, 245, 249, 0.92)",
+      cardBorder: "rgba(148, 163, 184, 0.45)",
+      isDark: false,
+    };
   }
-  return {
-    bg1: "#ffffff",
-    bg2: "#f1f5f9",
-    grid: "rgba(15,23,42,0.06)",
-    ink: "#0f172a",
-    subInk: "#475569",
-    accent: "#ea580c",
-    accent2: "#0284c7",
-    cardBg: "rgba(241, 245, 249, 0.92)",
-    cardBorder: "rgba(148, 163, 184, 0.45)",
-    isDark: false,
-  };
+
+  if (paletteId && paletteId !== "auto") {
+    const custom = getPaletteOption(paletteId);
+    base.accent = custom.accent;
+    base.accent2 = custom.accent2;
+    if (base.isDark) {
+      base.cardBorder = `${custom.accent}66`;
+    }
+  }
+  return base;
 }
 
 function clamp01(v: number) {
@@ -228,43 +260,136 @@ function drawLaserPointer(
   ctx.restore();
 }
 
+// Day 20: Renders Freehand Pen, Highlighter, Arrows, Circles, Rectangles & Callouts
 function renderAnnotationStrokes(
   ctx: CanvasRenderingContext2D,
   strokes: AnnotationStroke[],
   W: number,
   H: number,
-  revealRatio: number
+  revealRatio: number,
+  fontFamily: string
 ) {
   if (!strokes.length || revealRatio <= 0) return;
-  const totalPts = strokes.reduce((acc, s) => acc + s.points.length, 0);
-  const limitPts = Math.ceil(totalPts * clamp01(revealRatio));
-  let used = 0;
+  const totalCount = strokes.length;
 
-  for (const stroke of strokes) {
-    if (used >= limitPts || stroke.points.length < 2) break;
-    const count = Math.min(stroke.points.length, limitPts - used);
-    used += count;
-    if (count < 2) continue;
+  strokes.forEach((stroke, idx) => {
+    const segStart = idx / totalCount;
+    const segLen = 1 / totalCount;
+    const localP = clamp01((revealRatio - segStart) / segLen);
+    if (localP <= 0 || stroke.points.length < 1) return;
 
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    if (stroke.tool === "highlighter") {
-      ctx.globalAlpha = 0.34;
-      ctx.lineWidth = 34;
-    } else {
-      ctx.globalAlpha = 0.95;
+
+    if (stroke.tool === "pen" || stroke.tool === "highlighter") {
+      if (stroke.points.length < 2) {
+        ctx.restore();
+        return;
+      }
+      const count = Math.max(2, Math.ceil(stroke.points.length * localP));
+      ctx.globalAlpha = stroke.tool === "highlighter" ? 0.34 : 0.95;
+      ctx.lineWidth = stroke.tool === "highlighter" ? 34 : 8;
+      ctx.strokeStyle = stroke.color;
+      ctx.beginPath();
+      ctx.moveTo(stroke.points[0].x * W, stroke.points[0].y * H);
+      for (let i = 1; i < Math.min(count, stroke.points.length); i++) {
+        ctx.lineTo(stroke.points[i].x * W, stroke.points[i].y * H);
+      }
+      ctx.stroke();
+    } else if (stroke.tool === "arrow" && stroke.points.length >= 2) {
+      const p0 = stroke.points[0];
+      const p1 = stroke.points[stroke.points.length - 1];
+      const x1 = p0.x * W;
+      const y1 = p0.y * H;
+      const x2 = x1 + (p1.x * W - x1) * localP;
+      const y2 = y1 + (p1.y * H - y1) * localP;
+
+      ctx.strokeStyle = stroke.color;
+      ctx.fillStyle = stroke.color;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      if (localP > 0.25) {
+        const angle = Math.atan2(y2 - y1, x2 - x1);
+        const headLen = 30;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(
+          x2 - headLen * Math.cos(angle - Math.PI / 6),
+          y2 - headLen * Math.sin(angle - Math.PI / 6)
+        );
+        ctx.lineTo(
+          x2 - headLen * Math.cos(angle + Math.PI / 6),
+          y2 - headLen * Math.sin(angle + Math.PI / 6)
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (stroke.tool === "circle" && stroke.points.length >= 2) {
+      const p0 = stroke.points[0];
+      const p1 = stroke.points[stroke.points.length - 1];
+      const cx = ((p0.x + p1.x) / 2) * W;
+      const cy = ((p0.y + p1.y) / 2) * H;
+      const rx = Math.max(12, (Math.abs(p1.x - p0.x) * W) / 2);
+      const ry = Math.max(12, (Math.abs(p1.y - p0.y) * H) / 2);
+
+      ctx.strokeStyle = stroke.color;
       ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2 * localP);
+      ctx.stroke();
+    } else if (stroke.tool === "rect" && stroke.points.length >= 2) {
+      const p0 = stroke.points[0];
+      const p1 = stroke.points[stroke.points.length - 1];
+      const rx = Math.min(p0.x, p1.x) * W;
+      const ry = Math.min(p0.y, p1.y) * H;
+      const rw = Math.max(16, Math.abs(p1.x - p0.x) * W);
+      const rh = Math.max(16, Math.abs(p1.y - p0.y) * H);
+
+      ctx.globalAlpha = easeOutCubic(localP);
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = 8;
+      roundRect(ctx, rx, ry, rw, rh, 18);
+      ctx.stroke();
+    } else if (stroke.tool === "callout") {
+      const p0 = stroke.points[0];
+      const cx = p0.x * W;
+      const cy = p0.y * H;
+      const label = (stroke.label || "نقطة مهمة!").trim();
+      ctx.globalAlpha = easeOutCubic(localP);
+      ctx.font = `800 32px ${fontFamily}`;
+      const textW = Math.min(460, Math.max(180, ctx.measureText(label).width + 54));
+      const boxH = 74;
+      const bx = Math.max(30, Math.min(W - textW - 30, cx - textW / 2));
+      const by = Math.max(30, Math.min(H - boxH - 40, cy - boxH - 18));
+
+      ctx.shadowColor = "rgba(0,0,0,0.28)";
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = stroke.color;
+      roundRect(ctx, bx, by, textW, boxH, 20);
+      ctx.fill();
+
+      // Pointer tail
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, by + boxH - 2);
+      ctx.lineTo(cx + 12, by + boxH - 2);
+      ctx.lineTo(cx, by + boxH + 18);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.direction = "rtl";
+      ctx.fillText(label, bx + textW / 2, by + 48, textW - 28);
     }
-    ctx.strokeStyle = stroke.color;
-    ctx.beginPath();
-    ctx.moveTo(stroke.points[0].x * W, stroke.points[0].y * H);
-    for (let i = 1; i < count; i++) {
-      ctx.lineTo(stroke.points[i].x * W, stroke.points[i].y * H);
-    }
-    ctx.stroke();
+
     ctx.restore();
-  }
+  });
 }
 
 export default function WhiteboardCanvas({
@@ -278,8 +403,11 @@ export default function WhiteboardCanvas({
   transitionMode,
   progress,
   brandName = "أستاذ موشن PRO",
+  fontId = "cairo",
+  paletteId = "auto",
   drawTool = "off",
   drawColor = "#ef4444",
+  calloutText = "مهم جداً!",
   onAddAnnotation,
   externalCanvasRef,
 }: WhiteboardCanvasProps) {
@@ -333,17 +461,34 @@ export default function WhiteboardCanvas({
   function handlePointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     if (drawTool === "off") return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    isDrawingRef.current = true;
     const pt = getNormCoords(e);
+
+    if (drawTool === "callout") {
+      if (onAddAnnotation) {
+        onAddAnnotation({
+          tool: "callout",
+          color: drawColor,
+          points: [pt],
+          label: calloutText.trim() || "مهم جداً!",
+        });
+      }
+      return;
+    }
+
+    isDrawingRef.current = true;
     setLiveStroke({ tool: drawTool, color: drawColor, points: [pt] });
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!isDrawingRef.current || drawTool === "off") return;
+    if (!isDrawingRef.current || drawTool === "off" || drawTool === "callout") return;
     const pt = getNormCoords(e);
-    setLiveStroke((prev) =>
-      prev ? { ...prev, points: [...prev.points, pt] } : null
-    );
+    setLiveStroke((prev) => {
+      if (!prev) return null;
+      if (prev.tool === "arrow" || prev.tool === "circle" || prev.tool === "rect") {
+        return { ...prev, points: [prev.points[0], pt] };
+      }
+      return { ...prev, points: [...prev.points, pt] };
+    });
   }
 
   function handlePointerUp() {
@@ -368,7 +513,8 @@ export default function WhiteboardCanvas({
       canvas.height = H;
     }
 
-    const pal = getPalette(surface);
+    const pal = getPalette(surface, paletteId);
+    const fontFamily = resolveRuntimeCanvasFont(fontId);
     const p = clamp01(progress);
 
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
@@ -411,7 +557,7 @@ export default function WhiteboardCanvas({
     const contentW = W - padX * 2;
     let activeTip: { tipX: number; tipY: number } | null = null;
 
-    ctx.font = `700 ${aspect === "9:16" ? 32 : 28}px Cairo, sans-serif`;
+    ctx.font = `700 ${aspect === "9:16" ? 32 : 28}px ${fontFamily}`;
     ctx.fillStyle = pal.subInk;
     ctx.textAlign = "right";
     ctx.direction = "rtl";
@@ -444,10 +590,10 @@ export default function WhiteboardCanvas({
       );
       if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
 
-      ctx.font = `900 ${aspect === "9:16" ? 78 : 84}px Cairo, sans-serif`;
+      ctx.font = `900 ${aspect === "9:16" ? 78 : 84}px ${fontFamily}`;
       ctx.fillStyle = pal.ink;
       const titleY = aspect === "9:16" ? 820 : 540;
-      const tRes = drawRevealRTLText(ctx, slide.title, W / 2, titleY, contentW, (p - 0.3) / 0.35, "center");
+      const tRes = drawRevealRTLText(ctx, formatScientificText(slide.title), W / 2, titleY, contentW, (p - 0.3) / 0.35, "center");
       if (tRes.active) activeTip = tRes;
 
       const lineP = easeOutCubic((p - 0.58) / 0.14);
@@ -459,9 +605,9 @@ export default function WhiteboardCanvas({
       }
 
       if (slide.subtitle) {
-        ctx.font = `700 ${aspect === "9:16" ? 44 : 42}px Cairo, sans-serif`;
+        ctx.font = `700 ${aspect === "9:16" ? 44 : 42}px ${fontFamily}`;
         ctx.fillStyle = pal.subInk;
-        const sRes = drawRevealRTLText(ctx, slide.subtitle, W / 2, titleY + 120, contentW, (p - 0.65) / 0.25, "center");
+        const sRes = drawRevealRTLText(ctx, formatScientificText(slide.subtitle), W / 2, titleY + 120, contentW, (p - 0.65) / 0.25, "center");
         if (sRes.active) activeTip = sRes;
       }
     } else {
@@ -470,15 +616,15 @@ export default function WhiteboardCanvas({
       const iconTip = drawProgressiveStrokeIcon(ctx, iconKey, padX, 130, iconSize, iconProg, pal.accent, 6);
       if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
 
-      ctx.font = `900 ${aspect === "9:16" ? 60 : 62}px Cairo, sans-serif`;
+      ctx.font = `900 ${aspect === "9:16" ? 60 : 62}px ${fontFamily}`;
       ctx.fillStyle = pal.ink;
-      const tRes = drawRevealRTLText(ctx, slide.title, W - padX, 200, contentW - iconSize - 36, (p - 0.08) / 0.2, "right");
+      const tRes = drawRevealRTLText(ctx, formatScientificText(slide.title), W - padX, 200, contentW - iconSize - 36, (p - 0.08) / 0.2, "right");
       if (tRes.active) activeTip = tRes;
 
       if (slide.subtitle) {
-        ctx.font = `700 ${aspect === "9:16" ? 36 : 34}px Cairo, sans-serif`;
+        ctx.font = `700 ${aspect === "9:16" ? 36 : 34}px ${fontFamily}`;
         ctx.fillStyle = pal.subInk;
-        const sRes = drawRevealRTLText(ctx, slide.subtitle, W - padX, 260, contentW - iconSize - 36, (p - 0.22) / 0.14, "right");
+        const sRes = drawRevealRTLText(ctx, formatScientificText(slide.subtitle), W - padX, 260, contentW - iconSize - 36, (p - 0.22) / 0.14, "right");
         if (sRes.active) activeTip = sRes;
       }
 
@@ -506,19 +652,19 @@ export default function WhiteboardCanvas({
           ctx.arc(W - padX - 58, y + rowH / 2, 32, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 32px Cairo, sans-serif";
+          ctx.font = `900 32px ${fontFamily}`;
           ctx.textAlign = "center";
           ctx.fillText(String(i + 1), W - padX - 58, y + rowH / 2 + 11);
           ctx.restore();
 
-          ctx.font = "700 40px Cairo, sans-serif";
+          ctx.font = `700 40px ${fontFamily}`;
           ctx.fillStyle = pal.ink;
-          const res = drawRevealRTLText(ctx, b, W - padX - 114, y + rowH / 2 + 13, contentW - 140, itemP, "right");
+          const res = drawRevealRTLText(ctx, formatScientificText(b), W - padX - 114, y + rowH / 2 + 13, contentW - 140, itemP, "right");
           if (res.active) activeTip = res;
         });
       } else if (slide.layout === "compare") {
-        const leftTitle = String(slide.content?.leftTitle || "الطرف الأول");
-        const rightTitle = String(slide.content?.rightTitle || "الطرف الثاني");
+        const leftTitle = formatScientificText(String(slide.content?.leftTitle || "الطرف الأول"));
+        const rightTitle = formatScientificText(String(slide.content?.rightTitle || "الطرف الثاني"));
         const leftItems = Array.isArray(slide.content?.leftItems) ? (slide.content.leftItems as string[]) : [];
         const rightItems = Array.isArray(slide.content?.rightItems) ? (slide.content.rightItems as string[]) : [];
         const colW = (contentW - 48) / 2;
@@ -537,15 +683,15 @@ export default function WhiteboardCanvas({
           ctx.stroke();
           ctx.restore();
 
-          ctx.font = "900 42px Cairo, sans-serif";
+          ctx.font = `900 42px ${fontFamily}`;
           ctx.fillStyle = pal.accent;
           const r1 = drawRevealRTLText(ctx, leftTitle, rx + colW - 34, bodyTop + 72, colW - 68, c1P, "right");
           if (r1.active) activeTip = r1;
 
-          ctx.font = "700 34px Cairo, sans-serif";
+          ctx.font = `700 34px ${fontFamily}`;
           ctx.fillStyle = pal.ink;
           leftItems.slice(0, 4).forEach((it, idx) => {
-            const r = drawRevealRTLText(ctx, `• ${it}`, rx + colW - 34, bodyTop + 160 + idx * 96, colW - 68, (c1P - idx * 0.2) / 0.4, "right");
+            const r = drawRevealRTLText(ctx, `• ${formatScientificText(it)}`, rx + colW - 34, bodyTop + 160 + idx * 96, colW - 68, (c1P - idx * 0.2) / 0.4, "right");
             if (r.active) activeTip = r;
           });
         }
@@ -563,15 +709,15 @@ export default function WhiteboardCanvas({
           ctx.stroke();
           ctx.restore();
 
-          ctx.font = "900 42px Cairo, sans-serif";
+          ctx.font = `900 42px ${fontFamily}`;
           ctx.fillStyle = pal.accent2;
           const r2 = drawRevealRTLText(ctx, rightTitle, lx + colW - 34, bodyTop + 72, colW - 68, c2P, "right");
           if (r2.active) activeTip = r2;
 
-          ctx.font = "700 34px Cairo, sans-serif";
+          ctx.font = `700 34px ${fontFamily}`;
           ctx.fillStyle = pal.ink;
           rightItems.slice(0, 4).forEach((it, idx) => {
-            const r = drawRevealRTLText(ctx, `• ${it}`, lx + colW - 34, bodyTop + 160 + idx * 96, colW - 68, (c2P - idx * 0.2) / 0.4, "right");
+            const r = drawRevealRTLText(ctx, `• ${formatScientificText(it)}`, lx + colW - 34, bodyTop + 160 + idx * 96, colW - 68, (c2P - idx * 0.2) / 0.4, "right");
             if (r.active) activeTip = r;
           });
         }
@@ -600,23 +746,24 @@ export default function WhiteboardCanvas({
           ctx.arc(x + boxW / 2, y + 74, 42, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 40px Cairo, sans-serif";
+          ctx.font = `900 40px ${fontFamily}`;
           ctx.textAlign = "center";
           ctx.fillText(String(i + 1), x + boxW / 2, y + 88);
           ctx.restore();
 
-          ctx.font = "700 36px Cairo, sans-serif";
+          ctx.font = `700 36px ${fontFamily}`;
           ctx.fillStyle = pal.ink;
-          const res = drawRevealRTLText(ctx, st, x + boxW / 2, y + 220, boxW - 44, sp, "center");
+          const res = drawRevealRTLText(ctx, formatScientificText(st), x + boxW / 2, y + 220, boxW - 44, sp, "center");
           if (res.active) activeTip = res;
         });
       } else if (slide.layout === "rule") {
+        // Day 16: Scientific/Math/Chemical Formula Renderer with true stacked fractions
         const rp = clamp01((p - 0.3) / 0.45);
         if (rp > 0) {
-          const boxH = aspect === "9:16" ? 560 : 420;
+          const boxH = aspect === "9:16" ? 600 : 460;
           ctx.save();
           ctx.globalAlpha = easeOutCubic(rp);
-          roundRect(ctx, padX, bodyTop + 40, contentW, boxH, 34);
+          roundRect(ctx, padX, bodyTop + 30, contentW, boxH, 34);
           ctx.fillStyle = pal.cardBg;
           ctx.fill();
           ctx.strokeStyle = pal.accent;
@@ -624,17 +771,187 @@ export default function WhiteboardCanvas({
           ctx.stroke();
           ctx.restore();
 
-          ctx.font = `900 ${aspect === "9:16" ? 54 : 58}px Cairo, sans-serif`;
-          ctx.fillStyle = pal.ink;
-          const r1 = drawRevealRTLText(ctx, String(slide.content?.formula || ""), W / 2, bodyTop + 210, contentW - 80, rp, "center");
-          if (r1.active) activeTip = r1;
+          const rawFormula = String(slide.content?.formula || slide.content?.ruleMain || "");
+          const frac = extractStackedFraction(rawFormula);
 
-          if (slide.content?.example) {
-            ctx.font = "700 38px Cairo, sans-serif";
+          if (frac) {
+            ctx.save();
+            ctx.globalAlpha = easeOutCubic(rp);
+            const cy = bodyTop + 210;
+            ctx.font = `900 ${aspect === "9:16" ? 44 : 50}px ${fontFamily}`;
+            ctx.fillStyle = pal.ink;
+            ctx.textAlign = "center";
+            ctx.direction = "rtl";
+
+            const numW = ctx.measureText(frac.numerator).width;
+            const denW = ctx.measureText(frac.denominator).width;
+            const barW = Math.max(160, Math.min(contentW * 0.45, Math.max(numW, denW) + 56));
+            const fracX = W / 2;
+
+            if (frac.prefix) {
+              ctx.textAlign = "right";
+              ctx.fillText(frac.prefix, fracX + barW / 2 + 26 + ctx.measureText(frac.prefix).width, cy + 12);
+            }
+            if (frac.suffix) {
+              ctx.textAlign = "left";
+              ctx.fillText(frac.suffix, fracX - barW / 2 - 26 - ctx.measureText(frac.suffix).width, cy + 12);
+            }
+
+            ctx.textAlign = "center";
+            ctx.fillStyle = pal.accent;
+            ctx.fillText(frac.numerator, fracX, cy - 26, barW);
+
+            ctx.fillStyle = pal.ink;
+            roundRect(ctx, fracX - (barW * rp) / 2, cy - 4, barW * rp, 6, 3);
+            ctx.fill();
+
             ctx.fillStyle = pal.accent2;
-            const r2 = drawRevealRTLText(ctx, `مثال: ${String(slide.content.example)}`, W / 2, bodyTop + 330, contentW - 80, (p - 0.65) / 0.25, "center");
+            ctx.fillText(frac.denominator, fracX, cy + 54, barW);
+            ctx.restore();
+            if (rp < 0.99) activeTip = { tipX: W / 2 - (barW * rp) / 2, tipY: cy };
+          } else {
+            ctx.font = `900 ${aspect === "9:16" ? 54 : 58}px ${fontFamily}`;
+            ctx.fillStyle = pal.ink;
+            const r1 = drawRevealRTLText(
+              ctx,
+              formatScientificText(rawFormula),
+              W / 2,
+              bodyTop + 210,
+              contentW - 80,
+              rp,
+              "center"
+            );
+            if (r1.active) activeTip = r1;
+          }
+
+          const rawEx = String(slide.content?.example || slide.content?.ruleSub || "");
+          if (rawEx) {
+            ctx.font = `700 38px ${fontFamily}`;
+            ctx.fillStyle = pal.accent2;
+            const r2 = drawRevealRTLText(
+              ctx,
+              `مثال: ${formatScientificText(rawEx)}`,
+              W / 2,
+              bodyTop + 360,
+              contentW - 80,
+              (p - 0.65) / 0.25,
+              "center"
+            );
             if (r2.active) activeTip = r2;
           }
+        }
+      } else if (slide.layout === "mindmap") {
+        // Day 17: Hand-Drawn Animated Mind-Map Layout (Central Hub + up to 6 Radiating Branches)
+        const centerTopic = formatScientificText(
+          String(slide.content?.centerTopic || slide.title || "الفكرة الرئيسية")
+        );
+        const branches = Array.isArray(slide.content?.branches)
+          ? (slide.content.branches as string[]).filter((b) => b.trim()).slice(0, 6)
+          : ["الفرع الأول", "الفرع الثاني", "الفرع الثالث", "الفرع الرابع"];
+
+        const cx = W / 2;
+        const cy = aspect === "9:16" ? bodyTop + 560 : bodyTop + 320;
+        const hubW = aspect === "9:16" ? 360 : 380;
+        const hubH = 128;
+
+        const hubP = easeOutCubic(clamp01((p - 0.22) / 0.16));
+        const branchColors = [pal.accent, pal.accent2, "#10b981", "#ec4899", "#8b5cf6", "#f59e0b"];
+
+        // Draw radiating branches first (behind hub)
+        const count = Math.max(1, branches.length);
+        branches.forEach((br, idx) => {
+          const bStart = 0.36 + (idx / count) * 0.5;
+          const bProg = clamp01((p - bStart) / 0.16);
+          if (bProg <= 0) return;
+
+          const angle =
+            aspect === "9:16"
+              ? (-Math.PI / 2) + (idx / count) * Math.PI * 2 + 0.35
+              : (idx % 2 === 0 ? -1 : 1) * (0.55 + Math.floor(idx / 2) * 0.62) + (idx % 2 === 0 ? Math.PI : 0);
+
+          const radX = aspect === "9:16" ? 330 : 600;
+          const radY = aspect === "9:16" ? 420 : 235;
+          let tx = cx + Math.cos(angle) * radX;
+          let ty = cy + Math.sin(angle) * radY;
+
+          // Clean balanced placement for 16:9 (left & right columns)
+          if (aspect === "16:9") {
+            const isRight = idx % 2 === 0;
+            const row = Math.floor(idx / 2);
+            const totalPerSide = Math.ceil(count / 2);
+            const ySpread = totalPerSide === 1 ? 0 : (row / (totalPerSide - 1) - 0.5) * 440;
+            tx = isRight ? W - padX - 240 : padX + 240;
+            ty = cy + ySpread;
+          }
+
+          const col = branchColors[idx % branchColors.length];
+          const midX = cx + (tx - cx) * 0.5;
+          const midY = cy + (ty - cy) * 0.18;
+
+          // Progressive curved branch line
+          const curX = (1 - bProg) * (1 - bProg) * cx + 2 * (1 - bProg) * bProg * midX + bProg * bProg * tx;
+          const curY = (1 - bProg) * (1 - bProg) * cy + 2 * (1 - bProg) * bProg * midY + bProg * bProg * ty;
+
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 7;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.quadraticCurveTo(
+            cx + (midX - cx) * bProg,
+            cy + (midY - cy) * bProg,
+            curX,
+            curY
+          );
+          ctx.stroke();
+
+          if (bProg < 0.99) {
+            activeTip = { tipX: curX, tipY: curY };
+          }
+
+          // Branch Node Pill
+          const nodeAlpha = easeOutCubic(clamp01((bProg - 0.45) / 0.55));
+          if (nodeAlpha > 0.01) {
+            const nw = aspect === "9:16" ? 310 : 410;
+            const nh = 92;
+            ctx.globalAlpha = nodeAlpha;
+            roundRect(ctx, tx - nw / 2, ty - nh / 2, nw, nh, 24);
+            ctx.fillStyle = pal.cardBg;
+            ctx.fill();
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            ctx.fillStyle = pal.ink;
+            ctx.font = `800 ${aspect === "9:16" ? 30 : 32}px ${fontFamily}`;
+            ctx.textAlign = "center";
+            ctx.direction = "rtl";
+            ctx.fillText(formatScientificText(br), tx, ty + 11, nw - 32);
+          }
+          ctx.restore();
+        });
+
+        // Draw Central Hub on top
+        if (hubP > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = hubP;
+          ctx.shadowColor = "rgba(0,0,0,0.3)";
+          ctx.shadowBlur = 24;
+          roundRect(ctx, cx - (hubW * hubP) / 2, cy - (hubH * hubP) / 2, hubW * hubP, hubH * hubP, 36);
+          ctx.fillStyle = pal.accent;
+          ctx.fill();
+          ctx.shadowColor = "transparent";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 5;
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `900 ${aspect === "9:16" ? 38 : 42}px ${fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.direction = "rtl";
+          ctx.fillText(centerTopic, cx, cy + 14, hubW - 36);
+          ctx.restore();
         }
       } else if (slide.layout === "stats") {
         const stats = Array.isArray(slide.content?.stats)
@@ -658,22 +975,22 @@ export default function WhiteboardCanvas({
           ctx.stroke();
           ctx.restore();
 
-          ctx.font = "900 72px Cairo, sans-serif";
+          ctx.font = `900 72px ${fontFamily}`;
           ctx.fillStyle = pal.accent;
-          const r1 = drawRevealRTLText(ctx, st.value, x + boxW / 2, y + 185, boxW - 36, sp, "center");
+          const r1 = drawRevealRTLText(ctx, formatScientificText(st.value), x + boxW / 2, y + 185, boxW - 36, sp, "center");
           if (r1.active) activeTip = r1;
 
-          ctx.font = "700 34px Cairo, sans-serif";
+          ctx.font = `700 34px ${fontFamily}`;
           ctx.fillStyle = pal.ink;
-          drawRevealRTLText(ctx, st.label, x + boxW / 2, y + 290, boxW - 36, sp, "center");
+          drawRevealRTLText(ctx, formatScientificText(st.label), x + boxW / 2, y + 290, boxW - 36, sp, "center");
         });
       } else if (slide.layout === "quiz") {
-        const qText = String(slide.content?.quizQ || "");
+        const qText = formatScientificText(String(slide.content?.quizQ || ""));
         const opts = Array.isArray(slide.content?.quizOpts) ? (slide.content.quizOpts as string[]) : [];
         const correct = Number(slide.content?.quizCorrect ?? 0);
         const revealAnswer = p >= 0.78;
 
-        ctx.font = `900 ${aspect === "9:16" ? 44 : 46}px Cairo, sans-serif`;
+        ctx.font = `900 ${aspect === "9:16" ? 44 : 46}px ${fontFamily}`;
         ctx.fillStyle = pal.ink;
         const qRes = drawRevealRTLText(ctx, qText, W - padX, bodyTop + 44, contentW, (p - 0.26) / 0.18, "right");
         if (qRes.active) activeTip = qRes;
@@ -694,9 +1011,9 @@ export default function WhiteboardCanvas({
           ctx.stroke();
           ctx.restore();
 
-          ctx.font = "700 38px Cairo, sans-serif";
+          ctx.font = `700 38px ${fontFamily}`;
           ctx.fillStyle = isWinner ? "#10b981" : pal.ink;
-          const r = drawRevealRTLText(ctx, `${isWinner ? "✓ " : `${i + 1}) `}${opt}`, W - padX - 36, y + 74, contentW - 72, op, "right");
+          const r = drawRevealRTLText(ctx, `${isWinner ? "✓ " : `${i + 1}) `}${formatScientificText(opt)}`, W - padX - 36, y + 74, contentW - 72, op, "right");
           if (r.active) activeTip = r;
         });
       }
@@ -728,7 +1045,6 @@ export default function WhiteboardCanvas({
         ctx.lineWidth = 4;
         ctx.stroke();
 
-        // Progressive wipe clip from right to left (RTL feel)
         ctx.beginPath();
         const clipW = cardW * imgReveal;
         ctx.rect(cardX + (cardW - clipW), cardY, clipW, cardH);
@@ -754,12 +1070,12 @@ export default function WhiteboardCanvas({
       ? (slide.content.annotations as AnnotationStroke[])
       : [];
     const annReveal = p >= 0.99 ? 1 : clamp01((p - 0.72) / 0.25);
-    renderAnnotationStrokes(ctx, savedAnnotations, W, H, annReveal);
+    renderAnnotationStrokes(ctx, savedAnnotations, W, H, annReveal, fontFamily);
     if (liveStroke) {
-      renderAnnotationStrokes(ctx, [liveStroke], W, H, 1);
+      renderAnnotationStrokes(ctx, [liveStroke], W, H, 1, fontFamily);
     }
 
-    ctx.font = "700 24px Cairo, sans-serif";
+    ctx.font = `700 24px ${fontFamily}`;
     ctx.fillStyle = pal.subInk;
     ctx.globalAlpha = 0.6;
     ctx.textAlign = "right";
@@ -784,6 +1100,8 @@ export default function WhiteboardCanvas({
     transitionMode,
     progress,
     brandName,
+    fontId,
+    paletteId,
     liveStroke,
     imgRev,
     slideImgSrc,
@@ -801,7 +1119,7 @@ export default function WhiteboardCanvas({
         drawTool !== "off"
           ? "border-amber-400 cursor-crosshair"
           : "border-[#2a3f66]"
-      } ${aspect === "9:16" ? "max-w-[300px] mx-auto aspect-[9/16]" : "aspect-video"}`}
+      } ${aspect === "9:16" ? "max-w-[340px] mx-auto aspect-[9/16]" : "aspect-video"}`}
     />
   );
 }

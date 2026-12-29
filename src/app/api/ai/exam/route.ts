@@ -54,7 +54,7 @@ ${imageBase64 ? "اعتمد بشكل أساسي على المعلومات الم
       });
     }
 
-    const models = ["gemini-3.8-flash", "gemini-2.5-flash"];
+    const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"];
     let rawText = "";
     let lastErr = "تعذر الاتصال بمحرك الذكاء الاصطناعي.";
 

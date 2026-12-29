@@ -5,6 +5,10 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
+import {
+  extractStackedFraction,
+  formatScientificText,
+} from "@/lib/formulaFormatter";
 import { ArrowRight, Printer, Loader2, Eye, EyeOff, BookOpen } from "lucide-react";
 
 interface LessonMeta {
@@ -83,7 +87,6 @@ export default function PrintableHandoutPage() {
 
   return (
     <div className="min-h-screen bg-slate-200 text-slate-900 pb-12 print:bg-white print:pb-0">
-      {/* Screen-only Top Control Toolbar */}
       <header className="sticky top-0 z-30 bg-[#0b1120] text-white border-b border-[#1e2d4a] px-3 py-3 print:hidden">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -137,9 +140,7 @@ export default function PrintableHandoutPage() {
         </div>
       </header>
 
-      {/* Printable A4 Sheet */}
       <main className="max-w-[210mm] mx-auto my-5 bg-white shadow-2xl rounded-2xl p-6 sm:p-10 print:shadow-none print:my-0 print:rounded-none print:p-6">
-        {/* Handout Cover Header */}
         <div className="border-2 border-slate-900 rounded-2xl p-5 mb-6 bg-slate-50 print:bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-slate-600 mb-2">
             <span>{brandName}</span>
@@ -156,7 +157,6 @@ export default function PrintableHandoutPage() {
           </div>
         </div>
 
-        {/* Structured Content Blocks */}
         <div className="flex flex-col gap-5">
           {slides.map((sl, idx) => {
             const c = sl.content || {};
@@ -164,6 +164,9 @@ export default function PrintableHandoutPage() {
             const leftItems = Array.isArray(c.leftItems) ? (c.leftItems as string[]) : [];
             const rightItems = Array.isArray(c.rightItems) ? (c.rightItems as string[]) : [];
             const steps = Array.isArray(c.steps) ? (c.steps as string[]) : [];
+            const branches = Array.isArray(c.branches)
+              ? (c.branches as string[]).filter((b) => b.trim())
+              : [];
             const stats = Array.isArray(c.stats)
               ? (c.stats as Array<{ value: string; label: string }>)
               : [];
@@ -179,7 +182,9 @@ export default function PrintableHandoutPage() {
                   className="border border-slate-300 rounded-xl p-4 break-inside-avoid"
                 >
                   {sl.subtitle && (
-                    <p className="text-sm font-bold text-slate-700 mb-2">{sl.subtitle}</p>
+                    <p className="text-sm font-bold text-slate-700 mb-2">
+                      {formatScientificText(sl.subtitle)}
+                    </p>
                   )}
                   {imgSrc && (
                     <img
@@ -197,6 +202,10 @@ export default function PrintableHandoutPage() {
               );
             }
 
+            const rawFormula = String(c.formula || c.ruleMain || sl.title);
+            const frac = sl.layout === "rule" ? extractStackedFraction(rawFormula) : null;
+            const rawEx = String(c.example || c.ruleSub || "");
+
             return (
               <section
                 key={sl.id}
@@ -204,10 +213,12 @@ export default function PrintableHandoutPage() {
               >
                 <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 mb-3">
                   <h3 className="text-base sm:text-lg font-black text-slate-900">
-                    {idx}. {sl.title}
+                    {idx}. {formatScientificText(sl.title)}
                   </h3>
                   {sl.subtitle && (
-                    <span className="text-xs font-bold text-slate-500">{sl.subtitle}</span>
+                    <span className="text-xs font-bold text-slate-500">
+                      {formatScientificText(sl.subtitle)}
+                    </span>
                   )}
                 </div>
 
@@ -215,7 +226,7 @@ export default function PrintableHandoutPage() {
                   <ul className="space-y-1.5 list-disc pr-5 text-sm leading-relaxed text-slate-800">
                     {bullets.map((b, i) => (
                       <li key={i} className="font-semibold">
-                        {b}
+                        {formatScientificText(b)}
                       </li>
                     ))}
                   </ul>
@@ -225,21 +236,21 @@ export default function PrintableHandoutPage() {
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div className="border border-slate-300 rounded-lg p-3">
                       <div className="font-black text-slate-900 border-b border-slate-200 pb-1 mb-2">
-                        {String(c.rightTitle || "أولاً")}
+                        {formatScientificText(String(c.rightTitle || "أولاً"))}
                       </div>
                       <ul className="space-y-1 list-disc pr-4 text-xs sm:text-sm">
                         {rightItems.map((it, i) => (
-                          <li key={i}>{it}</li>
+                          <li key={i}>{formatScientificText(it)}</li>
                         ))}
                       </ul>
                     </div>
                     <div className="border border-slate-300 rounded-lg p-3">
                       <div className="font-black text-slate-900 border-b border-slate-200 pb-1 mb-2">
-                        {String(c.leftTitle || "ثانياً")}
+                        {formatScientificText(String(c.leftTitle || "ثانياً"))}
                       </div>
                       <ul className="space-y-1 list-disc pr-4 text-xs sm:text-sm">
                         {leftItems.map((it, i) => (
-                          <li key={i}>{it}</li>
+                          <li key={i}>{formatScientificText(it)}</li>
                         ))}
                       </ul>
                     </div>
@@ -253,7 +264,9 @@ export default function PrintableHandoutPage() {
                         <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-black flex items-center justify-center shrink-0">
                           {i + 1}
                         </span>
-                        <span className="font-semibold pt-0.5">{st}</span>
+                        <span className="font-semibold pt-0.5">
+                          {formatScientificText(st)}
+                        </span>
                       </li>
                     ))}
                   </ol>
@@ -261,14 +274,45 @@ export default function PrintableHandoutPage() {
 
                 {sl.layout === "rule" && (
                   <div className="rounded-xl border-2 border-slate-800 bg-slate-50 p-4 text-center">
-                    <div className="text-lg font-black text-slate-950 mb-1">
-                      {String(c.ruleMain || sl.title)}
-                    </div>
-                    {typeof c.ruleSub === "string" && c.ruleSub && (
-                      <div className="text-sm font-semibold text-slate-700">
-                        {c.ruleSub}
+                    {frac ? (
+                      <div className="flex items-center justify-center gap-3 text-lg font-black text-slate-950 mb-2">
+                        {frac.prefix && <span>{frac.prefix}</span>}
+                        <span className="inline-flex flex-col items-center">
+                          <span className="px-3 pb-1 border-b-2 border-slate-900">
+                            {frac.numerator}
+                          </span>
+                          <span className="px-3 pt-1">{frac.denominator}</span>
+                        </span>
+                        {frac.suffix && <span>{frac.suffix}</span>}
+                      </div>
+                    ) : (
+                      <div className="text-lg font-black text-slate-950 mb-1">
+                        {formatScientificText(rawFormula)}
                       </div>
                     )}
+                    {rawEx && (
+                      <div className="text-sm font-semibold text-slate-700 mt-1">
+                        مثال: {formatScientificText(rawEx)}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {sl.layout === "mindmap" && (
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="px-5 py-2 rounded-full bg-slate-900 text-white font-black text-sm">
+                      {formatScientificText(String(c.centerTopic || sl.title))}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full">
+                      {branches.map((br, i) => (
+                        <div
+                          key={i}
+                          className="border-2 border-slate-400 rounded-xl px-3 py-2 text-center text-xs font-bold text-slate-800 bg-slate-50"
+                        >
+                          {i + 1}. {formatScientificText(br)}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -280,10 +324,10 @@ export default function PrintableHandoutPage() {
                         className="border border-slate-300 rounded-lg p-3 bg-slate-50"
                       >
                         <div className="text-xl font-black text-slate-950">
-                          {st.value}
+                          {formatScientificText(st.value)}
                         </div>
                         <div className="text-xs font-bold text-slate-600 mt-0.5">
-                          {st.label}
+                          {formatScientificText(st.label)}
                         </div>
                       </div>
                     ))}
@@ -293,7 +337,7 @@ export default function PrintableHandoutPage() {
                 {sl.layout === "quiz" && (
                   <div className="flex flex-col gap-2">
                     <div className="text-sm font-black text-slate-900">
-                      س: {String(c.quizQ || "")}
+                      س: {formatScientificText(String(c.quizQ || ""))}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-1">
                       {quizOpts.map((opt, i) => {
@@ -307,7 +351,7 @@ export default function PrintableHandoutPage() {
                                 : "border-slate-300 text-slate-800"
                             }`}
                           >
-                            {isRight ? "✓ " : "◯ "} {opt}
+                            {isRight ? "✓ " : "◯ "} {formatScientificText(opt)}
                           </div>
                         );
                       })}
@@ -333,7 +377,6 @@ export default function PrintableHandoutPage() {
           })}
         </div>
 
-        {/* Footer */}
         <footer className="mt-8 pt-3 border-t-2 border-slate-900 flex items-center justify-between text-xs font-extrabold text-slate-600">
           <span>إعداد: {brandName}</span>
           <span>بالتوفيق والنجاح الدائم ⭐</span>

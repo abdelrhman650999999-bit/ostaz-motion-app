@@ -1,4 +1,9 @@
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
+import { formatScientificText } from "@/lib/formulaFormatter";
+import {
+  getPaletteOption,
+  resolveRuntimeCanvasFont,
+} from "@/lib/studioThemes";
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -55,8 +60,10 @@ export async function renderCarouselSlidePNG(params: {
   subject: string;
   surface: string;
   brandName: string;
+  fontId?: string;
+  paletteId?: string;
 }): Promise<string> {
-  const { slide, index, total, subject, surface, brandName } = params;
+  const { slide, index, total, subject, surface, brandName, fontId, paletteId } = params;
   const W = 1080;
   const H = 1080;
   const canvas = document.createElement("canvas");
@@ -67,12 +74,19 @@ export async function renderCarouselSlidePNG(params: {
 
   const isChalk = surface === "chalkboard";
   const isWhite = surface === "whiteboard";
+  const fontFamily = resolveRuntimeCanvasFont(fontId);
 
   const bg1 = isWhite ? "#ffffff" : isChalk ? "#143d29" : "#0f172a";
   const bg2 = isWhite ? "#f1f5f9" : isChalk ? "#081f14" : "#020617";
   const ink = isWhite ? "#0f172a" : "#ffffff";
   const sub = isWhite ? "#475569" : isChalk ? "#a7f3d0" : "#fbbf24";
-  const accent = isWhite ? "#ea580c" : "#f59e0b";
+  let accent = isWhite ? "#ea580c" : "#f59e0b";
+  let accent2 = "#38bdf8";
+  if (paletteId && paletteId !== "auto") {
+    const palOpt = getPaletteOption(paletteId);
+    accent = palOpt.accent;
+    accent2 = palOpt.accent2;
+  }
   const cardBg = isWhite ? "#e2e8f0" : "rgba(255,255,255,0.08)";
 
   const grad = ctx.createLinearGradient(0, 0, W, H);
@@ -81,7 +95,6 @@ export async function renderCarouselSlidePNG(params: {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // Outer frame
   ctx.strokeStyle = `${accent}66`;
   ctx.lineWidth = 4;
   roundRect(ctx, 28, 28, W - 56, H - 56, 36);
@@ -89,8 +102,7 @@ export async function renderCarouselSlidePNG(params: {
 
   ctx.direction = "rtl";
 
-  // Top bar
-  ctx.font = "800 28px Cairo, sans-serif";
+  ctx.font = `800 28px ${fontFamily}`;
   ctx.fillStyle = sub;
   ctx.textAlign = "right";
   ctx.fillText(subject || brandName, W - 72, 92);
@@ -98,9 +110,9 @@ export async function renderCarouselSlidePNG(params: {
   ctx.fillStyle = accent;
   roundRect(ctx, 72, 56, 118, 48, 16);
   ctx.fill();
-  ctx.fillStyle = "#0b1120";
+  ctx.fillStyle = "#ffffff";
   ctx.textAlign = "center";
-  ctx.font = "900 26px Cairo, sans-serif";
+  ctx.font = `900 26px ${fontFamily}`;
   ctx.fillText(`${index + 1} / ${total}`, 131, 90);
 
   const c = slide.content || {};
@@ -110,8 +122,8 @@ export async function renderCarouselSlidePNG(params: {
   if (slide.layout === "cover") {
     ctx.textAlign = "center";
     ctx.fillStyle = ink;
-    ctx.font = "900 66px Cairo, sans-serif";
-    const lines = wrapLines(ctx, slide.title || "", maxW);
+    ctx.font = `900 66px ${fontFamily}`;
+    const lines = wrapLines(ctx, formatScientificText(slide.title || ""), maxW);
     const baseY = 430 - ((lines.length - 1) * 84) / 2;
     lines.forEach((ln, i) => ctx.fillText(ln, W / 2, baseY + i * 86));
 
@@ -121,26 +133,26 @@ export async function renderCarouselSlidePNG(params: {
 
     if (slide.subtitle) {
       ctx.fillStyle = sub;
-      ctx.font = "700 36px Cairo, sans-serif";
-      const subLines = wrapLines(ctx, slide.subtitle, maxW);
+      ctx.font = `700 36px ${fontFamily}`;
+      const subLines = wrapLines(ctx, formatScientificText(slide.subtitle), maxW);
       subLines.slice(0, 3).forEach((ln, i) => {
         ctx.fillText(ln, W / 2, baseY + lines.length * 86 + 52 + i * 50);
       });
     }
 
     ctx.fillStyle = accent;
-    ctx.font = "800 28px Cairo, sans-serif";
+    ctx.font = `800 28px ${fontFamily}`;
     ctx.fillText("اسحب الشاشة لليمين ←", W / 2, H - 150);
   } else {
     ctx.textAlign = "right";
     ctx.fillStyle = accent;
-    ctx.font = "900 48px Cairo, sans-serif";
-    ctx.fillText(slide.title || "", W - padX, 184, maxW);
+    ctx.font = `900 48px ${fontFamily}`;
+    ctx.fillText(formatScientificText(slide.title || ""), W - padX, 184, maxW);
 
     if (slide.subtitle) {
       ctx.fillStyle = sub;
-      ctx.font = "700 28px Cairo, sans-serif";
-      ctx.fillText(slide.subtitle, W - padX, 236, maxW);
+      ctx.font = `700 28px ${fontFamily}`;
+      ctx.fillText(formatScientificText(slide.subtitle), W - padX, 236, maxW);
     }
 
     let y = 290;
@@ -152,21 +164,21 @@ export async function renderCarouselSlidePNG(params: {
         roundRect(ctx, padX, y, maxW, 106, 22);
         ctx.fill();
         ctx.fillStyle = ink;
-        ctx.font = "700 30px Cairo, sans-serif";
+        ctx.font = `700 30px ${fontFamily}`;
         ctx.textAlign = "right";
-        ctx.fillText(`•  ${b}`, W - padX - 28, y + 64, maxW - 56);
+        ctx.fillText(`•  ${formatScientificText(b)}`, W - padX - 28, y + 64, maxW - 56);
         y += 122;
       });
     } else if (slide.layout === "compare") {
-      const rightTitle = String(c.rightTitle || "أولاً");
-      const leftTitle = String(c.leftTitle || "ثانياً");
+      const rightTitle = formatScientificText(String(c.rightTitle || "أولاً"));
+      const leftTitle = formatScientificText(String(c.leftTitle || "ثانياً"));
       const rightItems = Array.isArray(c.rightItems) ? (c.rightItems as string[]) : [];
       const leftItems = Array.isArray(c.leftItems) ? (c.leftItems as string[]) : [];
       const colW = (maxW - 24) / 2;
 
       [
         { x: W - padX - colW, title: rightTitle, items: rightItems, col: accent },
-        { x: padX, title: leftTitle, items: leftItems, col: "#38bdf8" },
+        { x: padX, title: leftTitle, items: leftItems, col: accent2 },
       ].forEach((box) => {
         ctx.fillStyle = cardBg;
         roundRect(ctx, box.x, y, colW, 560, 24);
@@ -177,14 +189,14 @@ export async function renderCarouselSlidePNG(params: {
 
         ctx.textAlign = "center";
         ctx.fillStyle = box.col;
-        ctx.font = "900 34px Cairo, sans-serif";
+        ctx.font = `900 34px ${fontFamily}`;
         ctx.fillText(box.title, box.x + colW / 2, y + 58, colW - 24);
 
         ctx.textAlign = "right";
         ctx.fillStyle = ink;
-        ctx.font = "700 26px Cairo, sans-serif";
+        ctx.font = `700 26px ${fontFamily}`;
         box.items.slice(0, 5).forEach((it, i) => {
-          ctx.fillText(`• ${it}`, box.x + colW - 24, y + 128 + i * 78, colW - 44);
+          ctx.fillText(`• ${formatScientificText(it)}`, box.x + colW - 24, y + 128 + i * 78, colW - 44);
         });
       });
     } else if (slide.layout === "timeline") {
@@ -195,11 +207,11 @@ export async function renderCarouselSlidePNG(params: {
         ctx.fill();
         ctx.fillStyle = accent;
         ctx.textAlign = "right";
-        ctx.font = "900 30px Cairo, sans-serif";
+        ctx.font = `900 30px ${fontFamily}`;
         ctx.fillText(`${i + 1})`, W - padX - 24, y + 64);
         ctx.fillStyle = ink;
-        ctx.font = "700 28px Cairo, sans-serif";
-        ctx.fillText(st, W - padX - 80, y + 64, maxW - 108);
+        ctx.font = `700 28px ${fontFamily}`;
+        ctx.fillText(formatScientificText(st), W - padX - 80, y + 64, maxW - 108);
         y += 120;
       });
     } else if (slide.layout === "rule") {
@@ -210,18 +222,64 @@ export async function renderCarouselSlidePNG(params: {
       ctx.lineWidth = 4;
       ctx.stroke();
 
+      const formulaText = formatScientificText(
+        String(c.formula || c.ruleMain || slide.title).replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1 ÷ $2)")
+      );
       ctx.textAlign = "center";
       ctx.fillStyle = accent;
-      ctx.font = "900 46px Cairo, sans-serif";
-      const mainLines = wrapLines(ctx, String(c.ruleMain || slide.title), maxW - 80);
+      ctx.font = `900 44px ${fontFamily}`;
+      const mainLines = wrapLines(ctx, formulaText, maxW - 80);
       mainLines.slice(0, 3).forEach((ln, i) => {
-        ctx.fillText(ln, W / 2, y + 170 + i * 64);
+        ctx.fillText(ln, W / 2, y + 175 + i * 64);
       });
-      if (typeof c.ruleSub === "string" && c.ruleSub) {
+      const exText = formatScientificText(String(c.example || c.ruleSub || ""));
+      if (exText) {
         ctx.fillStyle = ink;
-        ctx.font = "700 30px Cairo, sans-serif";
-        ctx.fillText(c.ruleSub, W / 2, y + 365, maxW - 80);
+        ctx.font = `700 30px ${fontFamily}`;
+        ctx.fillText(`مثال: ${exText}`, W / 2, y + 375, maxW - 80);
       }
+    } else if (slide.layout === "mindmap") {
+      const centerTopic = formatScientificText(
+        String(c.centerTopic || slide.title || "الفكرة الرئيسية")
+      );
+      const branches = Array.isArray(c.branches)
+        ? (c.branches as string[]).filter((b) => b.trim()).slice(0, 6)
+        : [];
+      const cx = W / 2;
+      const cy = 600;
+      const colors = [accent, accent2, "#10b981", "#ec4899", "#8b5cf6", "#f59e0b"];
+
+      branches.forEach((br, i) => {
+        const ang = (-Math.PI / 2) + (i / Math.max(1, branches.length)) * Math.PI * 2 + 0.35;
+        const tx = cx + Math.cos(ang) * 320;
+        const ty = cy + Math.sin(ang) * 245;
+        const col = colors[i % colors.length];
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+
+        ctx.fillStyle = cardBg;
+        roundRect(ctx, tx - 140, ty - 38, 280, 76, 18);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = ink;
+        ctx.textAlign = "center";
+        ctx.font = `800 24px ${fontFamily}`;
+        ctx.fillText(formatScientificText(br), tx, ty + 8, 250);
+      });
+
+      ctx.fillStyle = accent;
+      roundRect(ctx, cx - 150, cy - 50, 300, 100, 28);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.font = `900 30px ${fontFamily}`;
+      ctx.fillText(centerTopic, cx, cy + 10, 270);
     } else if (slide.layout === "stats") {
       const stats = Array.isArray(c.stats)
         ? (c.stats as Array<{ value: string; label: string }>)
@@ -232,18 +290,18 @@ export async function renderCarouselSlidePNG(params: {
         ctx.fill();
         ctx.textAlign = "center";
         ctx.fillStyle = accent;
-        ctx.font = "900 54px Cairo, sans-serif";
-        ctx.fillText(st.value, W / 2, y + 78);
+        ctx.font = `900 54px ${fontFamily}`;
+        ctx.fillText(formatScientificText(st.value), W / 2, y + 78);
         ctx.fillStyle = ink;
-        ctx.font = "700 30px Cairo, sans-serif";
-        ctx.fillText(st.label, W / 2, y + 132, maxW - 48);
+        ctx.font = `700 30px ${fontFamily}`;
+        ctx.fillText(formatScientificText(st.label), W / 2, y + 132, maxW - 48);
         y += 186;
       });
     } else if (slide.layout === "quiz") {
       ctx.textAlign = "right";
       ctx.fillStyle = ink;
-      ctx.font = "900 34px Cairo, sans-serif";
-      ctx.fillText(String(c.quizQ || ""), W - padX, y + 42, maxW);
+      ctx.font = `900 34px ${fontFamily}`;
+      ctx.fillText(formatScientificText(String(c.quizQ || "")), W - padX, y + 42, maxW);
       y += 96;
       const opts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
       opts.slice(0, 3).forEach((opt, i) => {
@@ -251,13 +309,12 @@ export async function renderCarouselSlidePNG(params: {
         roundRect(ctx, padX, y, maxW, 110, 22);
         ctx.fill();
         ctx.fillStyle = ink;
-        ctx.font = "700 30px Cairo, sans-serif";
-        ctx.fillText(`${i + 1})  ${opt}`, W - padX - 28, y + 66, maxW - 56);
+        ctx.font = `700 30px ${fontFamily}`;
+        ctx.fillText(`${i + 1})  ${formatScientificText(opt)}`, W - padX - 28, y + 66, maxW - 56);
         y += 130;
       });
     }
 
-    // Optional attached diagram at bottom-left if space allows
     if (typeof c.imageDataUrl === "string" && c.imageDataUrl) {
       const img = await loadImg(c.imageDataUrl);
       if (img) {
@@ -274,10 +331,9 @@ export async function renderCarouselSlidePNG(params: {
     }
   }
 
-  // Footer Brand
   ctx.textAlign = "center";
   ctx.fillStyle = sub;
-  ctx.font = "800 24px Cairo, sans-serif";
+  ctx.font = `800 24px ${fontFamily}`;
   ctx.fillText(brandName || "أستاذ موشن PRO", W / 2, H - 62);
 
   return canvas.toDataURL("image/png");

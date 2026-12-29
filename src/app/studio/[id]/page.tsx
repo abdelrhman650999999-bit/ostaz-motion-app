@@ -7,7 +7,14 @@ import { supabase } from "@/lib/supabase";
 import WhiteboardCanvas, {
   AnnotationStroke,
   CanvasSlide,
+  DrawToolType,
 } from "@/components/WhiteboardCanvas";
+import { QUICK_FORMULA_SYMBOLS, formatScientificText } from "@/lib/formulaFormatter";
+import {
+  STUDIO_FONTS,
+  STUDIO_PALETTES,
+  extractDeckStyle,
+} from "@/lib/studioThemes";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import { ICON_CATALOG } from "@/lib/strokeIcons";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
@@ -43,6 +50,11 @@ import {
   Presentation,
   LayoutGrid,
   ListChecks,
+  ArrowUpRight,
+  Circle,
+  Square as RectIcon,
+  MessageSquarePlus,
+  Palette,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -51,6 +63,7 @@ const LAYOUT_LABELS: Record<string, string> = {
   compare: "مقارنة",
   timeline: "خطوات / تسلسل",
   rule: "قاعدة / قانون",
+  mindmap: "خريطة ذهنية",
   stats: "حقائق وأرقام",
   quiz: "سؤال تفاعلي",
 };
@@ -119,8 +132,12 @@ export default function StudioPage() {
   const [dialect, setDialect] = useState<"egyptian" | "msa">("egyptian");
   const [sfxEnabled, setSfxEnabled] = useState(true);
 
-  const [drawTool, setDrawTool] = useState<"off" | "pen" | "highlighter">("off");
+  const [drawTool, setDrawTool] = useState<DrawToolType>("off");
   const [drawColor, setDrawColor] = useState("#ef4444");
+  const [calloutText, setCalloutText] = useState("مهم جداً!");
+  const [fontId, setFontId] = useState("cairo");
+  const [paletteId, setPaletteId] = useState("auto");
+  const [showStylePanel, setShowStylePanel] = useState(false);
   const [voiceMap, setVoiceMap] = useState<Record<string, string>>({});
 
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
@@ -187,6 +204,21 @@ export default function StudioPage() {
         }
       }
       setVoiceMap(hydratedVoice);
+      const ds = extractDeckStyle(loadedSlides);
+      setFontId(ds.fontId);
+      setPaletteId(ds.paletteId);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.id) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("brand_name, full_name")
+          .eq("id", session.user.id)
+          .maybeSingle();
+        if (prof) {
+          const bn = (prof.brand_name as string)?.trim() || (prof.full_name as string)?.trim();
+          if (bn) setTeacherBrand(bn);
+        }
+      }
       setLoading(false);
     }
     fetchLesson();
@@ -255,6 +287,25 @@ export default function StudioPage() {
 
   async function patchLessonSettings(patch: Record<string, unknown>) {
     await supabase.from("lessons").update(patch).eq("id", lessonId);
+  }
+
+  // Day 19: Persist 5 Arabic Fonts + 6 Pro Palettes in slides[0].content.deckStyle (zero DB migration)
+  async function updateDeckStyle(nextFontId: string, nextPaletteId: string) {
+    setFontId(nextFontId);
+    setPaletteId(nextPaletteId);
+    if (slides.length === 0) return;
+    const first = slides[0];
+    const nextContent = {
+      ...(first.content || {}),
+      deckStyle: { fontId: nextFontId, paletteId: nextPaletteId },
+    };
+    const copy = [...slides];
+    copy[0] = { ...first, content: nextContent };
+    setSlides(copy);
+    await supabase
+      .from("slides")
+      .update({ content: nextContent })
+      .eq("id", first.id);
   }
 
   // Day 6: 1-Tap High-Res PNG Export
@@ -539,6 +590,8 @@ export default function StudioPage() {
         surface,
         brandName: teacherBrand,
         slides,
+        fontId,
+        paletteId,
       });
       setStatusMsg({ text: "تم تحميل ملف الباوربوينت (.pptx) بنجاح! قابل للتعديل بالكامل." });
       setTimeout(() => setStatusMsg(null), 3500);
@@ -567,6 +620,8 @@ export default function StudioPage() {
           subject,
           surface,
           brandName: teacherBrand,
+          fontId,
+          paletteId,
         });
         if (dataUrl) imgs.push(dataUrl);
       }
@@ -833,6 +888,7 @@ export default function StudioPage() {
   const leftItems = Array.isArray(active?.content?.leftItems) ? (active.content.leftItems as string[]) : [];
   const rightItems = Array.isArray(active?.content?.rightItems) ? (active.content.rightItems as string[]) : [];
   const steps = Array.isArray(active?.content?.steps) ? (active.content.steps as string[]) : [];
+  const branches = Array.isArray(active?.content?.branches) ? (active.content.branches as string[]) : [];
   const quizOpts = Array.isArray(active?.content?.quizOpts)
     ? (active.content.quizOpts as string[])
     : ["الاختيار الأول", "الاختيار الثاني", "الاختيار الثالث"];
@@ -870,7 +926,7 @@ export default function StudioPage() {
               {lessonTitle}
             </h1>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               onClick={() => {
                 if (isPlaying) setIsPlaying(false);
@@ -1106,8 +1162,11 @@ export default function StudioPage() {
               pointerMode={pointerMode}
               transitionMode={transitionMode}
               progress={slideProgress}
+              fontId={fontId}
+              paletteId={paletteId}
               drawTool={drawTool}
               drawColor={drawColor}
+              calloutText={calloutText}
               onAddAnnotation={handleAddAnnotation}
             />
 
@@ -1143,6 +1202,62 @@ export default function StudioPage() {
                   }`}
                 >
                   <Highlighter className="w-3.5 h-3.5" /> تظليل
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setSlideProgress(1);
+                    setDrawTool((t) => (t === "arrow" ? "off" : "arrow"));
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                    drawTool === "arrow"
+                      ? "bg-sky-500 text-slate-950 border-sky-400"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" /> سهم
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setSlideProgress(1);
+                    setDrawTool((t) => (t === "circle" ? "off" : "circle"));
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                    drawTool === "circle"
+                      ? "bg-emerald-500 text-slate-950 border-emerald-400"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  <Circle className="w-3.5 h-3.5" /> دائرة
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setSlideProgress(1);
+                    setDrawTool((t) => (t === "rect" ? "off" : "rect"));
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                    drawTool === "rect"
+                      ? "bg-indigo-500 text-white border-indigo-400"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  <RectIcon className="w-3.5 h-3.5" /> مربع
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setSlideProgress(1);
+                    setDrawTool((t) => (t === "callout" ? "off" : "callout"));
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                    drawTool === "callout"
+                      ? "bg-fuchsia-500 text-slate-950 border-fuchsia-400"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" /> ملاحظة
                 </button>
 
                 {drawTool !== "off" && (
@@ -1192,6 +1307,20 @@ export default function StudioPage() {
                 </button>
               </div>
             </div>
+
+            {drawTool === "callout" && (
+              <div className="flex items-center gap-2 bg-[#111a2e] border border-fuchsia-500/40 rounded-2xl px-3 py-2 text-xs">
+                <span className="font-black text-fuchsia-300 shrink-0">نص الملاحظة:</span>
+                <input
+                  type="text"
+                  value={calloutText}
+                  onChange={(e) => setCalloutText(e.target.value)}
+                  placeholder="مثلاً: نهر النيل أو مهم جداً!"
+                  className="flex-1 bg-[#0b1120] border border-[#2a3f66] rounded-xl px-2.5 py-1 text-white text-xs"
+                />
+                <span className="text-[10px] text-slate-400 hidden sm:inline">اضغط على أي مكان بالسبورة لوضعها</span>
+              </div>
+            )}
 
             {/* Live Drawing Scrubber */}
             <div className="flex items-center gap-2.5 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2">
@@ -1343,7 +1472,62 @@ export default function StudioPage() {
                 فصحى
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowStylePanel((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 ${
+                showStylePanel || fontId !== "cairo" || paletteId !== "auto"
+                  ? "bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" /> الخط والألوان
+            </button>
           </div>
+
+          {showStylePanel && (
+            <div className="pt-2 border-t border-[#1e2d4a] flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-400 ml-1">الخط العربي:</span>
+                {STUDIO_FONTS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => updateDeckStyle(f.id, paletteId)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border ${
+                      fontId === f.id
+                        ? "bg-sky-500 text-slate-950 border-sky-400"
+                        : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-400 ml-1">باليت الألوان:</span>
+                {STUDIO_PALETTES.map((pl) => (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    onClick={() => updateDeckStyle(fontId, pl.id)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border flex items-center gap-1.5 ${
+                      paletteId === pl.id
+                        ? "bg-amber-500/20 text-amber-200 border-amber-400"
+                        : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                    }`}
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full inline-block"
+                      style={{ backgroundColor: pl.swatch }}
+                    />
+                    {pl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Slide Strip */}
@@ -1606,19 +1790,70 @@ export default function StudioPage() {
 
             {active.layout === "rule" && (
               <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-bold text-amber-300 ml-1">
+                    رموز علمية سريعة:
+                  </span>
+                  {QUICK_FORMULA_SYMBOLS.map((sym) => (
+                    <button
+                      key={sym.label}
+                      type="button"
+                      onClick={() =>
+                        updateContent({
+                          formula: `${String(active.content?.formula || "")}${sym.insert}`,
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-[11px] font-black text-sky-300 hover:border-amber-400"
+                    >
+                      {sym.label}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   value={String(active.content?.formula || "")}
                   onChange={(e) => updateContent({ formula: e.target.value })}
-                  placeholder="القاعدة أو القانون أو الخلاصة الذهبية"
+                  placeholder="مثلاً: 2H2 + O2 -> 2H2O أو السرعة = \frac{المسافة}{الزمن}"
                   className="rounded-xl bg-[#0b1120] border border-amber-500/40 px-3.5 py-2.5 text-sm text-white"
                 />
+                {typeof active.content?.formula === "string" && active.content.formula && (
+                  <div className="text-[11px] font-bold text-emerald-300 px-2">
+                    معاينة علمية: {formatScientificText(active.content.formula)}
+                  </div>
+                )}
                 <input
                   type="text"
                   value={String(active.content?.example || "")}
                   onChange={(e) => updateContent({ example: e.target.value })}
                   placeholder="مثال تطبيقي مباشر"
                   className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2 text-xs text-slate-200"
+                />
+              </div>
+            )}
+
+            {active.layout === "mindmap" && (
+              <div className="flex flex-col gap-2">
+                <label className="block text-xs font-bold text-amber-300">
+                  🧠 الفكرة الرئيسية (في منتصف الخريطة الذهنية)
+                </label>
+                <input
+                  type="text"
+                  value={String(active.content?.centerTopic || active.title || "")}
+                  onChange={(e) => updateContent({ centerTopic: e.target.value })}
+                  placeholder="مثلاً: تضاريس قارة أفريقيا"
+                  className="rounded-xl bg-[#0b1120] border border-amber-500/40 px-3.5 py-2.5 text-sm text-white"
+                />
+                <label className="block text-xs font-bold text-sky-300">
+                  فروع الخريطة الذهنية (كل فرع في سطر — حتى 6 فروع)
+                </label>
+                <textarea
+                  rows={4}
+                  value={branches.join("\n")}
+                  onChange={(e) =>
+                    updateContent({ branches: e.target.value.split("\n") })
+                  }
+                  placeholder={"الجبال\nالهضاب\nالسهول الفيضية\nالسهول الساحلية"}
+                  className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] p-3 text-sm text-white"
                 />
               </div>
             )}

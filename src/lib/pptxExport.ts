@@ -1,43 +1,57 @@
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
+import { formatScientificText } from "@/lib/formulaFormatter";
+import { getFontOption, getPaletteOption } from "@/lib/studioThemes";
 
 interface PptxPalette {
   bg: string;
   ink: string;
   sub: string;
   accent: string;
+  accent2: string;
   cardBg: string;
   cardBorder: string;
 }
 
-function getPptxPalette(surface: string): PptxPalette {
+function getPptxPalette(surface: string, paletteId?: string): PptxPalette {
+  let base: PptxPalette;
   if (surface === "chalkboard") {
-    return {
+    base = {
       bg: "103322",
       ink: "FEF9E7",
       sub: "A7F3D0",
       accent: "FBBF24",
+      accent2: "38BDF8",
       cardBg: "0A2417",
       cardBorder: "34D399",
     };
-  }
-  if (surface === "cinema") {
-    return {
+  } else if (surface === "cinema") {
+    base = {
       bg: "0B1120",
       ink: "F8FAFC",
       sub: "FBBF24",
       accent: "F59E0B",
+      accent2: "38BDF8",
       cardBg: "16233D",
       cardBorder: "F59E0B",
     };
+  } else {
+    base = {
+      bg: "FFFFFF",
+      ink: "0F172A",
+      sub: "475569",
+      accent: "EA580C",
+      accent2: "0284C7",
+      cardBg: "F1F5F9",
+      cardBorder: "CBD5E1",
+    };
   }
-  return {
-    bg: "FFFFFF",
-    ink: "0F172A",
-    sub: "475569",
-    accent: "EA580C",
-    cardBg: "F1F5F9",
-    cardBorder: "CBD5E1",
-  };
+
+  if (paletteId && paletteId !== "auto") {
+    const opt = getPaletteOption(paletteId);
+    base.accent = opt.accentHex;
+    base.accent2 = opt.accent2Hex;
+  }
+  return base;
 }
 
 export async function exportLessonToPPTX(params: {
@@ -47,8 +61,19 @@ export async function exportLessonToPPTX(params: {
   surface: string;
   brandName: string;
   slides: CanvasSlide[];
+  fontId?: string;
+  paletteId?: string;
 }): Promise<void> {
-  const { lessonTitle, subject, grade, surface, brandName, slides } = params;
+  const {
+    lessonTitle,
+    subject,
+    grade,
+    surface,
+    brandName,
+    slides,
+    fontId,
+    paletteId,
+  } = params;
   const PptxGenJS = (await import("pptxgenjs")).default;
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_16x9";
@@ -56,8 +81,8 @@ export async function exportLessonToPPTX(params: {
   pptx.author = brandName || "أستاذ موشن PRO";
   pptx.title = lessonTitle;
 
-  const pal = getPptxPalette(surface);
-  const fontFace = "Cairo";
+  const pal = getPptxPalette(surface, paletteId);
+  const fontFace = getFontOption(fontId).pptxFont;
 
   slides.forEach((sl, idx) => {
     const slide = pptx.addSlide();
@@ -67,7 +92,6 @@ export async function exportLessonToPPTX(params: {
       slide.addNotes(sl.speaker_notes.trim());
     }
 
-    // Header strip
     slide.addText(subject || brandName, {
       x: 8.5,
       y: 0.25,
@@ -92,7 +116,6 @@ export async function exportLessonToPPTX(params: {
       align: "left",
     });
 
-    // Accent bar
     slide.addShape(pptx.ShapeType.rect, {
       x: 10.8,
       y: 0.68,
@@ -109,7 +132,7 @@ export async function exportLessonToPPTX(params: {
         : "";
 
     if (sl.layout === "cover") {
-      slide.addText(sl.title || lessonTitle, {
+      slide.addText(formatScientificText(sl.title || lessonTitle), {
         x: 0.8,
         y: 2.2,
         w: 11.7,
@@ -129,7 +152,7 @@ export async function exportLessonToPPTX(params: {
         fill: { color: pal.accent },
         line: { color: pal.accent },
       });
-      slide.addText(sl.subtitle || `${subject} • ${grade}`, {
+      slide.addText(formatScientificText(sl.subtitle || `${subject} • ${grade}`), {
         x: 1.0,
         y: 4.0,
         w: 11.3,
@@ -142,8 +165,7 @@ export async function exportLessonToPPTX(params: {
         rtlMode: true,
       });
     } else {
-      // Standard slide title + subtitle
-      slide.addText(sl.title || "", {
+      slide.addText(formatScientificText(sl.title || ""), {
         x: 0.8,
         y: 0.85,
         w: 12.0,
@@ -156,7 +178,7 @@ export async function exportLessonToPPTX(params: {
         rtlMode: true,
       });
       if (sl.subtitle) {
-        slide.addText(sl.subtitle, {
+        slide.addText(formatScientificText(sl.subtitle), {
           x: 0.8,
           y: 1.55,
           w: 12.0,
@@ -184,7 +206,7 @@ export async function exportLessonToPPTX(params: {
             fill: { color: pal.cardBg },
             line: { color: pal.cardBorder, width: 1 },
           });
-          slide.addText(`•  ${b}`, {
+          slide.addText(`•  ${formatScientificText(b)}`, {
             x: bodyX + 0.15,
             y: 2.25 + i * 0.78,
             w: bodyW - 0.3,
@@ -198,12 +220,11 @@ export async function exportLessonToPPTX(params: {
           });
         });
       } else if (sl.layout === "compare") {
-        const rightTitle = String(c.rightTitle || "أولاً");
-        const leftTitle = String(c.leftTitle || "ثانياً");
+        const rightTitle = formatScientificText(String(c.rightTitle || "أولاً"));
+        const leftTitle = formatScientificText(String(c.leftTitle || "ثانياً"));
         const rightItems = Array.isArray(c.rightItems) ? (c.rightItems as string[]) : [];
         const leftItems = Array.isArray(c.leftItems) ? (c.leftItems as string[]) : [];
 
-        // Right column
         slide.addShape(pptx.ShapeType.roundRect, {
           x: 6.85,
           y: 2.2,
@@ -224,7 +245,7 @@ export async function exportLessonToPPTX(params: {
           align: "center",
           rtlMode: true,
         });
-        slide.addText(rightItems.map((it) => `• ${it}`).join("\n"), {
+        slide.addText(rightItems.map((it) => `• ${formatScientificText(it)}`).join("\n"), {
           x: 7.05,
           y: 3.05,
           w: 5.5,
@@ -237,14 +258,13 @@ export async function exportLessonToPPTX(params: {
           rtlMode: true,
         });
 
-        // Left column
         slide.addShape(pptx.ShapeType.roundRect, {
           x: 0.6,
           y: 2.2,
           w: 5.9,
           h: 4.5,
           fill: { color: pal.cardBg },
-          line: { color: "38BDF8", width: 1.5 },
+          line: { color: pal.accent2, width: 1.5 },
         });
         slide.addText(leftTitle, {
           x: 0.75,
@@ -253,12 +273,12 @@ export async function exportLessonToPPTX(params: {
           h: 0.55,
           fontSize: 21,
           bold: true,
-          color: "38BDF8",
+          color: pal.accent2,
           fontFace,
           align: "center",
           rtlMode: true,
         });
-        slide.addText(leftItems.map((it) => `• ${it}`).join("\n"), {
+        slide.addText(leftItems.map((it) => `• ${formatScientificText(it)}`).join("\n"), {
           x: 0.8,
           y: 3.05,
           w: 5.5,
@@ -281,7 +301,7 @@ export async function exportLessonToPPTX(params: {
             fill: { color: pal.cardBg },
             line: { color: pal.accent, width: 1 },
           });
-          slide.addText(`${i + 1})  ${st}`, {
+          slide.addText(`${i + 1})  ${formatScientificText(st)}`, {
             x: bodyX + 0.2,
             y: 2.28 + i * 0.85,
             w: bodyW - 0.4,
@@ -303,7 +323,10 @@ export async function exportLessonToPPTX(params: {
           fill: { color: pal.cardBg },
           line: { color: pal.accent, width: 2.5 },
         });
-        slide.addText(String(c.ruleMain || sl.title), {
+        const formulaText = formatScientificText(
+          String(c.formula || c.ruleMain || sl.title).replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1 ÷ $2)")
+        );
+        slide.addText(formulaText, {
           x: bodyX + 0.3,
           y: 2.8,
           w: bodyW - 0.6,
@@ -315,8 +338,9 @@ export async function exportLessonToPPTX(params: {
           align: "center",
           rtlMode: true,
         });
-        if (typeof c.ruleSub === "string" && c.ruleSub) {
-          slide.addText(c.ruleSub, {
+        const exText = formatScientificText(String(c.example || c.ruleSub || ""));
+        if (exText) {
+          slide.addText(`مثال: ${exText}`, {
             x: bodyX + 0.3,
             y: 4.3,
             w: bodyW - 0.6,
@@ -328,6 +352,61 @@ export async function exportLessonToPPTX(params: {
             rtlMode: true,
           });
         }
+      } else if (sl.layout === "mindmap") {
+        const centerTopic = formatScientificText(
+          String(c.centerTopic || sl.title || "الفكرة الرئيسية")
+        );
+        const branches = Array.isArray(c.branches)
+          ? (c.branches as string[]).filter((b) => b.trim()).slice(0, 6)
+          : [];
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 4.9,
+          y: 3.65,
+          w: 3.5,
+          h: 1.05,
+          fill: { color: pal.accent },
+          line: { color: "FFFFFF", width: 2 },
+        });
+        slide.addText(centerTopic, {
+          x: 5.0,
+          y: 3.75,
+          w: 3.3,
+          h: 0.85,
+          fontSize: 20,
+          bold: true,
+          color: "FFFFFF",
+          fontFace,
+          align: "center",
+          rtlMode: true,
+        });
+
+        branches.forEach((br, i) => {
+          const isRight = i % 2 === 0;
+          const row = Math.floor(i / 2);
+          const bx = isRight ? 9.1 : 0.7;
+          const by = 2.25 + row * 1.45;
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: bx,
+            y: by,
+            w: 3.5,
+            h: 0.95,
+            fill: { color: pal.cardBg },
+            line: { color: isRight ? pal.accent : pal.accent2, width: 1.8 },
+          });
+          slide.addText(formatScientificText(br), {
+            x: bx + 0.15,
+            y: by + 0.12,
+            w: 3.2,
+            h: 0.7,
+            fontSize: 16,
+            bold: true,
+            color: pal.ink,
+            fontFace,
+            align: "center",
+            rtlMode: true,
+          });
+        });
       } else if (sl.layout === "stats") {
         const stats = Array.isArray(c.stats)
           ? (c.stats as Array<{ value: string; label: string }>)
@@ -344,7 +423,7 @@ export async function exportLessonToPPTX(params: {
             fill: { color: pal.cardBg },
             line: { color: pal.accent, width: 1.8 },
           });
-          slide.addText(st.value, {
+          slide.addText(formatScientificText(st.value), {
             x,
             y: 2.85,
             w,
@@ -355,7 +434,7 @@ export async function exportLessonToPPTX(params: {
             fontFace,
             align: "center",
           });
-          slide.addText(st.label, {
+          slide.addText(formatScientificText(st.label), {
             x: x + 0.15,
             y: 4.2,
             w: w - 0.3,
@@ -369,7 +448,7 @@ export async function exportLessonToPPTX(params: {
           });
         });
       } else if (sl.layout === "quiz") {
-        const qText = String(c.quizQ || "");
+        const qText = formatScientificText(String(c.quizQ || ""));
         const opts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
         const correct = Number(c.quizCorrect ?? 0);
 
@@ -396,7 +475,7 @@ export async function exportLessonToPPTX(params: {
             fill: { color: isRight ? "065F46" : pal.cardBg },
             line: { color: isRight ? "10B981" : pal.cardBorder, width: isRight ? 2 : 1 },
           });
-          slide.addText(`${isRight ? "✓ " : `${i + 1}) `}${opt}`, {
+          slide.addText(`${isRight ? "✓ " : `${i + 1}) `}${formatScientificText(opt)}`, {
             x: bodyX + 0.2,
             y: 3.22 + i * 1.05,
             w: bodyW - 0.4,
@@ -411,7 +490,6 @@ export async function exportLessonToPPTX(params: {
         });
       }
 
-      // Attach custom diagram/map image if present
       if (imgData) {
         slide.addImage({
           data: imgData,
@@ -424,7 +502,6 @@ export async function exportLessonToPPTX(params: {
       }
     }
 
-    // Footer brand watermark
     slide.addText(brandName || "أستاذ موشن PRO", {
       x: 8.5,
       y: 6.95,

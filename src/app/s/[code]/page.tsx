@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import WhiteboardCanvas, { CanvasSlide } from "@/components/WhiteboardCanvas";
+import { formatScientificText } from "@/lib/formulaFormatter";
+import { extractDeckStyle } from "@/lib/studioThemes";
 import {
   Play,
   Square,
@@ -13,6 +15,10 @@ import {
   CheckCircle2,
   Loader2,
   Share2,
+  Layers,
+  RotateCw,
+  Shuffle,
+  Film,
 } from "lucide-react";
 
 interface PublicLesson {
@@ -26,6 +32,103 @@ interface PublicLesson {
   transition_mode: string;
 }
 
+interface FlashcardItem {
+  id: string;
+  tag: string;
+  front: string;
+  back: string;
+}
+
+function buildFlashcardsFromSlides(slides: CanvasSlide[]): FlashcardItem[] {
+  const cards: FlashcardItem[] = [];
+  slides.forEach((sl, idx) => {
+    const c = sl.content || {};
+    if (sl.layout === "bullets") {
+      const bullets = Array.isArray(c.bullets) ? (c.bullets as string[]).filter(Boolean) : [];
+      if (bullets.length > 0) {
+        cards.push({
+          id: `${sl.id}-b`,
+          tag: "نقاط مهمة",
+          front: formatScientificText(sl.title || `نقاط الشريحة ${idx + 1}`),
+          back: bullets.map((b, i) => `${i + 1}. ${formatScientificText(b)}`).join("\n"),
+        });
+      }
+    } else if (sl.layout === "rule") {
+      const formula = formatScientificText(
+        String(c.formula || c.ruleMain || "").replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1 ÷ $2)")
+      );
+      const ex = formatScientificText(String(c.example || c.ruleSub || ""));
+      if (formula) {
+        cards.push({
+          id: `${sl.id}-r`,
+          tag: "قانون / قاعدة",
+          front: `ما القاعدة الخاصة بـ: ${formatScientificText(sl.title)}؟`,
+          back: ex ? `${formula}\n\nمثال: ${ex}` : formula,
+        });
+      }
+    } else if (sl.layout === "mindmap") {
+      const center = formatScientificText(String(c.centerTopic || sl.title));
+      const branches = Array.isArray(c.branches) ? (c.branches as string[]).filter(Boolean) : [];
+      if (branches.length > 0) {
+        cards.push({
+          id: `${sl.id}-m`,
+          tag: "خريطة ذهنية",
+          front: `اذكر العناصر المتفرعة من: ${center}`,
+          back: branches.map((b, i) => `• ${i + 1}) ${formatScientificText(b)}`).join("\n"),
+        });
+      }
+    } else if (sl.layout === "compare") {
+      const lt = formatScientificText(String(c.leftTitle || "الطرف الأول"));
+      const rt = formatScientificText(String(c.rightTitle || "الطرف الثاني"));
+      const li = Array.isArray(c.leftItems) ? (c.leftItems as string[]).filter(Boolean) : [];
+      const ri = Array.isArray(c.rightItems) ? (c.rightItems as string[]).filter(Boolean) : [];
+      cards.push({
+        id: `${sl.id}-c`,
+        tag: "مقارنة",
+        front: `قارن بين: ${lt} و ${rt}`,
+        back: `▪ ${lt}:\n${li.map((x) => `- ${formatScientificText(x)}`).join("\n")}\n\n▪ ${rt}:\n${ri.map((x) => `- ${formatScientificText(x)}`).join("\n")}`,
+      });
+    } else if (sl.layout === "timeline") {
+      const steps = Array.isArray(c.steps) ? (c.steps as string[]).filter(Boolean) : [];
+      if (steps.length > 0) {
+        cards.push({
+          id: `${sl.id}-t`,
+          tag: "تسلسل وخطوات",
+          front: `رتّب خطوات: ${formatScientificText(sl.title)}`,
+          back: steps.map((s, i) => `${i + 1}) ${formatScientificText(s)}`).join("\n"),
+        });
+      }
+    } else if (sl.layout === "stats") {
+      const stats = Array.isArray(c.stats)
+        ? (c.stats as Array<{ value: string; label: string }>)
+        : [];
+      stats.forEach((st, si) => {
+        if (st.label && st.value) {
+          cards.push({
+            id: `${sl.id}-st-${si}`,
+            tag: "حقيقة ورقم",
+            front: formatScientificText(st.label),
+            back: formatScientificText(st.value),
+          });
+        }
+      });
+    } else if (sl.layout === "quiz") {
+      const q = formatScientificText(String(c.quizQ || ""));
+      const opts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
+      const correct = Number(c.quizCorrect ?? 0);
+      if (q && opts[correct]) {
+        cards.push({
+          id: `${sl.id}-q`,
+          tag: "سؤال وإجابة",
+          front: q,
+          back: `✓ الإجابة الصحيحة: ${formatScientificText(opts[correct])}`,
+        });
+      }
+    }
+  });
+  return cards;
+}
+
 export default function StudentLessonPage() {
   const params = useParams();
   const code = String(params.code || "").trim();
@@ -33,11 +136,18 @@ export default function StudentLessonPage() {
   const [lesson, setLesson] = useState<PublicLesson | null>(null);
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState<"lesson" | "flashcards">("lesson");
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(1);
   const [playRate, setPlayRate] = useState<number>(1.0);
   const studentAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Day 18: Interactive Flashcards State
+  const [cardOrder, setCardOrder] = useState<number[]>([]);
+  const [cardPos, setCardPos] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [masteredIds, setMasteredIds] = useState<Record<string, boolean>>({});
 
   // Interactive Quiz State
   const [studentName, setStudentName] = useState("");
@@ -68,12 +178,21 @@ export default function StudentLessonPage() {
     load();
   }, [code]);
 
+  const deckStyle = useMemo(() => extractDeckStyle(slides), [slides]);
+  const flashcards = useMemo(() => buildFlashcardsFromSlides(slides), [slides]);
+
+  useEffect(() => {
+    setCardOrder(flashcards.map((_, i) => i));
+    setCardPos(0);
+    setFlipped(false);
+  }, [flashcards]);
+
   useEffect(() => {
     if (studentAudioRef.current) {
       studentAudioRef.current.pause();
       studentAudioRef.current = null;
     }
-    if (!isPlaying || slides.length === 0) return;
+    if (!isPlaying || slides.length === 0 || viewMode !== "lesson") return;
     const current = slides[activeIdx];
     const durMs = (Math.max(2, Number(current?.duration) || 6) * 1000) / playRate;
     const startedAt = performance.now();
@@ -114,7 +233,7 @@ export default function StudentLessonPage() {
         studentAudioRef.current = null;
       }
     };
-  }, [isPlaying, activeIdx, slides, playRate]);
+  }, [isPlaying, activeIdx, slides, playRate, viewMode]);
 
   const quizSlides = slides.filter((s) => s.layout === "quiz");
 
@@ -145,6 +264,17 @@ export default function StudentLessonPage() {
     window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
   }
 
+  function shuffleFlashcards() {
+    const copy = [...cardOrder];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    setCardOrder(copy);
+    setCardPos(0);
+    setFlipped(false);
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0b1120]">
@@ -169,6 +299,8 @@ export default function StudentLessonPage() {
   }
 
   const active = slides[activeIdx];
+  const currentCard = flashcards[cardOrder[cardPos] ?? 0];
+  const masteredCount = Object.values(masteredIds).filter(Boolean).length;
 
   return (
     <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-12">
@@ -182,26 +314,59 @@ export default function StudentLessonPage() {
               {lesson.title}
             </h1>
           </div>
-          <button
-            onClick={() => {
-              if (isPlaying) setIsPlaying(false);
-              else {
-                setProgress(0);
-                setIsPlaying(true);
-              }
-            }}
-            className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 ${
-              isPlaying ? "bg-rose-500 text-white" : "bg-amber-500 text-slate-950"
-            }`}
-          >
-            {isPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            {isPlaying ? "إيقاف" : "شغّل الشرح"}
-          </button>
+          {viewMode === "lesson" && (
+            <button
+              onClick={() => {
+                if (isPlaying) setIsPlaying(false);
+                else {
+                  setProgress(0);
+                  setIsPlaying(true);
+                }
+              }}
+              className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 ${
+                isPlaying ? "bg-rose-500 text-white" : "bg-amber-500 text-slate-950"
+              }`}
+            >
+              {isPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {isPlaying ? "إيقاف" : "شغّل الشرح"}
+            </button>
+          )}
         </div>
       </header>
 
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4 flex flex-col gap-4">
-        {active && (
+        {/* Day 18: Mode Switcher (Interactive Lesson vs. Flashcards Study Mode) */}
+        {flashcards.length > 0 && (
+          <div className="grid grid-cols-2 gap-2 bg-[#111a2e] border border-[#1e2d4a] p-1.5 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setViewMode("lesson")}
+              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 ${
+                viewMode === "lesson"
+                  ? "bg-amber-500 text-slate-950"
+                  : "text-slate-300"
+              }`}
+            >
+              <Film className="w-4 h-4" /> الشرح التفاعلي
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setViewMode("flashcards");
+              }}
+              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 ${
+                viewMode === "flashcards"
+                  ? "bg-sky-500 text-slate-950"
+                  : "text-slate-300"
+              }`}
+            >
+              <Layers className="w-4 h-4" /> بطاقات المراجعة ({flashcards.length})
+            </button>
+          </div>
+        )}
+
+        {viewMode === "lesson" && active && (
           <>
             <WhiteboardCanvas
               slide={active}
@@ -220,6 +385,8 @@ export default function StudentLessonPage() {
                   ? lesson.transition_mode
                   : "zoom"
               }
+              fontId={deckStyle.fontId}
+              paletteId={deckStyle.paletteId}
               progress={progress}
             />
 
@@ -284,6 +451,107 @@ export default function StudentLessonPage() {
           </>
         )}
 
+        {/* Day 18: Interactive Flashcards Deck */}
+        {viewMode === "flashcards" && currentCard && (
+          <section className="bg-[#111a2e] border border-sky-500/35 rounded-3xl p-4 sm:p-6 flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-black text-emerald-400">
+                متقَن: {masteredCount} / {flashcards.length} بطاقة
+              </span>
+              <button
+                type="button"
+                onClick={shuffleFlashcards}
+                className="px-3 py-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-200 font-bold flex items-center gap-1"
+              >
+                <Shuffle className="w-3.5 h-3.5" /> خلط البطاقات
+              </button>
+            </div>
+
+            <div className="w-full h-2 bg-[#0b1120] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-l from-emerald-400 to-sky-400 transition-all"
+                style={{
+                  width: `${Math.round((masteredCount / Math.max(1, flashcards.length)) * 100)}%`,
+                }}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFlipped((f) => !f)}
+              className={`min-h-[240px] w-full rounded-3xl border-2 p-6 text-center flex flex-col items-center justify-center gap-3 transition-all ${
+                flipped
+                  ? "bg-emerald-950/40 border-emerald-400/60"
+                  : "bg-[#0b1120] border-sky-400/50"
+              }`}
+            >
+              <span className="px-3 py-1 rounded-full text-[11px] font-black bg-sky-500/20 text-sky-300">
+                {flipped ? "الإجابة / الشرح" : currentCard.tag}
+              </span>
+              <div className="text-base sm:text-xl font-black text-white whitespace-pre-line leading-relaxed">
+                {flipped ? currentCard.back : currentCard.front}
+              </div>
+              <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1 mt-2">
+                <RotateCw className="w-3.5 h-3.5" />
+                {flipped ? "اضغط للرجوع للسؤال" : "اضغط لقلب البطاقة وإظهار الإجابة"}
+              </span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMasteredIds((prev) => ({ ...prev, [currentCard.id]: true }));
+                  setFlipped(false);
+                  if (cardPos + 1 < flashcards.length) setCardPos((p) => p + 1);
+                }}
+                className="py-2.5 rounded-2xl bg-emerald-500 text-slate-950 font-black text-xs"
+              >
+                حفظتها تمام ✅
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMasteredIds((prev) => ({ ...prev, [currentCard.id]: false }));
+                  setFlipped(false);
+                  if (cardPos + 1 < flashcards.length) setCardPos((p) => p + 1);
+                }}
+                className="py-2.5 rounded-2xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-xs"
+              >
+                هراجعها تاني 🔁
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                disabled={cardPos === 0}
+                onClick={() => {
+                  setFlipped(false);
+                  setCardPos((p) => Math.max(0, p - 1));
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-xs font-bold disabled:opacity-40 flex items-center gap-1"
+              >
+                <ChevronRight className="w-4 h-4" /> السابقة
+              </button>
+              <span className="text-xs font-bold text-slate-400">
+                بطاقة {cardPos + 1} من {flashcards.length}
+              </span>
+              <button
+                type="button"
+                disabled={cardPos >= flashcards.length - 1}
+                onClick={() => {
+                  setFlipped(false);
+                  setCardPos((p) => Math.min(flashcards.length - 1, p + 1));
+                }}
+                className="px-4 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-black disabled:opacity-40 flex items-center gap-1"
+              >
+                التالية <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* Interactive Student Quiz & Honor Roll Card */}
         {quizSlides.length > 0 && (
           <section className="bg-[#111a2e] border border-amber-500/30 rounded-3xl p-4 sm:p-5 flex flex-col gap-4 mt-2">
@@ -328,7 +596,7 @@ export default function StudentLessonPage() {
                       className="rounded-2xl bg-[#0b1120] border border-[#1e2d4a] p-3.5 flex flex-col gap-2"
                     >
                       <div className="text-xs sm:text-sm font-black text-white">
-                        {qIdx + 1}. {String(qs.content?.quizQ || qs.title)}
+                        {qIdx + 1}. {formatScientificText(String(qs.content?.quizQ || qs.title))}
                       </div>
                       <div className="flex flex-col gap-1.5">
                         {opts.map((opt, oIdx) => (
@@ -344,7 +612,7 @@ export default function StudentLessonPage() {
                                 : "bg-[#111a2e] text-slate-200 border-[#2a3f66]"
                             }`}
                           >
-                            {opt}
+                            {formatScientificText(opt)}
                           </button>
                         ))}
                       </div>

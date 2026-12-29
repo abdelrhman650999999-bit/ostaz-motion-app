@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const CANDIDATE_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"];
+const CANDIDATE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"];
 
 export async function POST(req: Request) {
   try {
