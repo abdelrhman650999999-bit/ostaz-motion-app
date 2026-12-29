@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import WhiteboardCanvas, { CanvasSlide } from "@/components/WhiteboardCanvas";
@@ -36,6 +36,8 @@ export default function StudentLessonPage() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(1);
+  const [playRate, setPlayRate] = useState<number>(1.0);
+  const studentAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Interactive Quiz State
   const [studentName, setStudentName] = useState("");
@@ -67,11 +69,26 @@ export default function StudentLessonPage() {
   }, [code]);
 
   useEffect(() => {
+    if (studentAudioRef.current) {
+      studentAudioRef.current.pause();
+      studentAudioRef.current = null;
+    }
     if (!isPlaying || slides.length === 0) return;
     const current = slides[activeIdx];
-    const durMs = Math.max(2, Number(current?.duration) || 6) * 1000;
+    const durMs = (Math.max(2, Number(current?.duration) || 6) * 1000) / playRate;
     const startedAt = performance.now();
     let rafId = 0;
+
+    const audioSrc =
+      typeof current?.content?.audioDataUrl === "string"
+        ? current.content.audioDataUrl
+        : "";
+    if (audioSrc) {
+      const audio = new Audio(audioSrc);
+      audio.playbackRate = playRate;
+      studentAudioRef.current = audio;
+      audio.play().catch(() => {});
+    }
 
     const tick = (now: number) => {
       const elapsed = now - startedAt;
@@ -90,8 +107,14 @@ export default function StudentLessonPage() {
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, activeIdx, slides]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (studentAudioRef.current) {
+        studentAudioRef.current.pause();
+        studentAudioRef.current = null;
+      }
+    };
+  }, [isPlaying, activeIdx, slides, playRate]);
 
   const quizSlides = slides.filter((s) => s.layout === "quiz");
 
@@ -199,6 +222,31 @@ export default function StudentLessonPage() {
               }
               progress={progress}
             />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3.5 py-2 text-xs">
+              <span className="font-bold text-emerald-300">
+                {typeof active.content?.audioDataUrl === "string" && active.content.audioDataUrl
+                  ? "🎙️ صوت المدرس مفعّل لهذه الشريحة"
+                  : "✍️ شرح تفاعلي بالسبورة"}
+              </span>
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] text-slate-400 ml-1">السرعة:</span>
+                {[0.85, 1.0, 1.25].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setPlayRate(r)}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-black ${
+                      playRate === r
+                        ? "bg-amber-500 text-slate-950"
+                        : "bg-[#0b1120] text-slate-300 border border-[#2a3f66]"
+                    }`}
+                  >
+                    {r}x
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {active.speaker_notes && (
               <div className="rounded-2xl bg-[#111a2e] border border-[#1e2d4a] px-4 py-3 text-xs sm:text-sm text-amber-100 leading-relaxed">

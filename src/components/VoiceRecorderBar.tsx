@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Mic, Square, Play, Trash2, CheckCircle2 } from "lucide-react";
+import { Mic, Square, Play, Trash2, CheckCircle2, Volume2 } from "lucide-react";
 
 interface VoiceRecorderBarProps {
   slideId: string;
@@ -19,6 +19,8 @@ export default function VoiceRecorderBar({
   onDeleteAudio,
 }: VoiceRecorderBarProps) {
   const [recording, setRecording] = useState(false);
+  const [speakingTTS, setSpeakingTTS] = useState(false);
+  const [ttsRate, setTtsRate] = useState<number>(1.0);
   const [elapsed, setElapsed] = useState(0);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
@@ -32,22 +34,38 @@ export default function VoiceRecorderBar({
       if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
         mediaRecRef.current.stop();
       }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setSpeakingTTS(false);
     };
   }, [slideId]);
 
   async function startRecording() {
     setErrMsg(null);
+    stopTTS();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const preferred = [
         "audio/webm;codecs=opus",
         "audio/mp4",
         "audio/webm",
-      ].find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m));
+      ].find(
+        (m) =>
+          typeof MediaRecorder !== "undefined" &&
+          MediaRecorder.isTypeSupported(m)
+      );
 
-      const recorder = preferred
-        ? new MediaRecorder(stream, { mimeType: preferred })
-        : new MediaRecorder(stream);
+      const options: MediaRecorderOptions = preferred
+        ? { mimeType: preferred, audioBitsPerSecond: 24000 }
+        : { audioBitsPerSecond: 24000 };
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, options);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
 
       chunksRef.current = [];
       recorder.ondataavailable = (ev) => {
@@ -58,9 +76,23 @@ export default function VoiceRecorderBar({
         const blob = new Blob(chunksRef.current, {
           type: recorder.mimeType || "audio/webm",
         });
-        const url = URL.createObjectURL(blob);
-        const durSec = Math.max(3, Math.ceil((Date.now() - startTimeRef.current) / 1000));
-        onRecorded(slideId, url, durSec);
+        const durSec = Math.max(
+          3,
+          Math.ceil((Date.now() - startTimeRef.current) / 1000)
+        );
+        // Convert to persistent Data URL for cloud save & Student Mode playback
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl =
+            typeof reader.result === "string"
+              ? reader.result
+              : URL.createObjectURL(blob);
+          onRecorded(slideId, dataUrl, durSec);
+        };
+        reader.onerror = () => {
+          onRecorded(slideId, URL.createObjectURL(blob), durSec);
+        };
+        reader.readAsDataURL(blob);
       };
 
       mediaRecRef.current = recorder;
@@ -86,25 +118,64 @@ export default function VoiceRecorderBar({
 
   function playPreview() {
     if (!audioUrl) return;
+    stopTTS();
     const audio = new Audio(audioUrl);
     audio.play().catch(() => {});
   }
 
+  function stopTTS() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingTTS(false);
+  }
+
+  function toggleTTS() {
+    setErrMsg(null);
+    if (speakingTTS) {
+      stopTTS();
+      return;
+    }
+    const text = speakerNotes?.trim();
+    if (!text) {
+      setErrMsg("اكتب سكريبت المدرس الأول عشان القراءة الآلية تشتغل.");
+      return;
+    }
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setErrMsg("المتصفح الحالي لا يدعم القراءة الصوتية الآلية.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "ar-EG";
+    utter.rate = ttsRate;
+    const voices = window.speechSynthesis.getVoices();
+    const arVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith("ar-eg")) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith("ar"));
+    if (arVoice) utter.voice = arVoice;
+
+    utter.onend = () => setSpeakingTTS(false);
+    utter.onerror = () => setSpeakingTTS(false);
+    setSpeakingTTS(true);
+    window.speechSynthesis.speak(utter);
+  }
+
   return (
     <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col gap-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xs font-black text-amber-300">
             🎙️ صوت المدرس والملقّن
           </span>
           {audioUrl && !recording && (
             <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" /> تم التسجيل والمزامنة
+              <CheckCircle2 className="w-3 h-3" /> محفوظ مع الشريحة
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!recording ? (
             <button
               type="button"
@@ -123,6 +194,26 @@ export default function VoiceRecorderBar({
               <Square className="w-3.5 h-3.5" />
               إيقاف ({String(Math.floor(elapsed / 60)).padStart(2, "0")}:
               {String(elapsed % 60).padStart(2, "0")})
+            </button>
+          )}
+
+          {!recording && (
+            <button
+              type="button"
+              onClick={toggleTTS}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 border ${
+                speakingTTS
+                  ? "bg-amber-500 text-slate-950 border-amber-400"
+                  : "bg-[#0b1120] text-sky-300 border-[#2a3f66]"
+              }`}
+              title="قراءة آلية للسكريبت"
+            >
+              {speakingTTS ? (
+                <Square className="w-3 h-3" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+              <span>{speakingTTS ? "إيقاف القراءة" : "قراءة آلية"}</span>
             </button>
           )}
 
@@ -149,7 +240,7 @@ export default function VoiceRecorderBar({
         </div>
       </div>
 
-      {/* Teleprompter reading strip */}
+      {/* Teleprompter reading strip + TTS speed pills */}
       <div
         className={`rounded-xl px-3 py-2 text-xs leading-relaxed border ${
           recording
@@ -162,7 +253,29 @@ export default function VoiceRecorderBar({
           : "اكتب سكريبت المدرس تحت عشان يظهرلك هنا كملقّن تقرأ منه وأنت بتسجل!"}
       </div>
 
-      {errMsg && <div className="text-[11px] font-bold text-rose-300">{errMsg}</div>}
+      <div className="flex items-center justify-between text-[10px] text-slate-400">
+        <span>اضغط «حفظ» فوق عشان صوتك يشتغل تلقائياً للطلاب في بوابة الطالب.</span>
+        <div className="flex items-center gap-1">
+          {[0.9, 1.0, 1.15].map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setTtsRate(r)}
+              className={`px-1.5 py-0.5 rounded-md font-bold ${
+                ttsRate === r
+                  ? "bg-sky-500/25 text-sky-300 border border-sky-500/40"
+                  : "bg-[#0b1120] text-slate-400"
+              }`}
+            >
+              {r}x
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {errMsg && (
+        <div className="text-[11px] font-bold text-rose-300">{errMsg}</div>
+      )}
     </div>
   );
 }

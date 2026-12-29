@@ -164,7 +164,15 @@ export default function StudioPage() {
         .select("*")
         .eq("lesson_id", lessonId)
         .order("order_index", { ascending: true });
-      setSlides((sl as CanvasSlide[]) || []);
+      const loadedSlides = (sl as CanvasSlide[]) || [];
+      setSlides(loadedSlides);
+      const hydratedVoice: Record<string, string> = {};
+      for (const item of loadedSlides) {
+        if (typeof item.content?.audioDataUrl === "string" && item.content.audioDataUrl) {
+          hydratedVoice[item.id] = item.content.audioDataUrl;
+        }
+      }
+      setVoiceMap(hydratedVoice);
       setLoading(false);
     }
     fetchLesson();
@@ -906,11 +914,14 @@ export default function StudioPage() {
               audioUrl={voiceMap[active.id]}
               onRecorded={(sid, url, durSec) => {
                 setVoiceMap((prev) => ({ ...prev, [sid]: url }));
-                updateActive({ duration: durSec });
-                setStatusMsg({
-                  text: `تم تسجيل صوتك (${durSec} ثانية) ومزامنة مدة الشريحة تلقائياً!`,
+                updateActive({
+                  duration: durSec,
+                  content: { ...(active.content || {}), audioDataUrl: url },
                 });
-                setTimeout(() => setStatusMsg(null), 2600);
+                setStatusMsg({
+                  text: `تم تسجيل صوتك (${durSec} ثانية) ومزامنته — اضغط «حفظ» لتثبيته للطلاب على السحابة!`,
+                });
+                setTimeout(() => setStatusMsg(null), 3200);
               }}
               onDeleteAudio={(sid) => {
                 setVoiceMap((prev) => {
@@ -918,6 +929,7 @@ export default function StudioPage() {
                   delete copy[sid];
                   return copy;
                 });
+                updateContent({ audioDataUrl: "" });
               }}
             />
           </div>
