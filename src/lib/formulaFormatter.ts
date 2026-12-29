@@ -1,4 +1,4 @@
-// Day 16: Scientific, Mathematical & Chemical Formula Formatter + Canvas Fraction Renderer
+// Pack T (v87): Scientific, Mathematical, Geometry & Chemical Formula Formatter + Canvas Fraction Renderer
 
 const SUPERSCRIPT_MAP: Record<string, string> = {
   "0": "⁰",
@@ -65,40 +65,59 @@ export const QUICK_FORMULA_SYMBOLS: Array<{ label: string; insert: string }> = [
   { label: "كسر", insert: "\\frac{البسط}{المقام}" },
   { label: "×", insert: " × " },
   { label: "÷", insert: " ÷ " },
+  { label: "≈", insert: " ≈ " },
   { label: "→", insert: " → " },
   { label: "⇌", insert: " ⇌ " },
+  { label: "∠", insert: "∠" },
+  { label: "△", insert: "△" },
+  { label: "⊥", insert: " ⊥ " },
+  { label: "∥", insert: " ∥ " },
   { label: "Δ", insert: "Δ" },
+  { label: "Ω", insert: "Ω" },
   { label: "π", insert: "π" },
   { label: "°", insert: "°" },
 ];
 
 /**
- * Formats plain math/chemistry strings into crisp Unicode typography:
- * - Supports ^2, ^{n+1}, _2, _{1}, \sqrt{x}, \times, \div, ->, <->, <=, >=, !=, +-
- * - Auto-subscripts common chemical formulas like H2O, CO2, H2SO4, Na2CO3, O2, Fe2O3
+ * Formats plain math/physics/geometry/chemistry strings into crisp Unicode typography:
+ * - Supports ^2, ^{n+1}, _2, _{1}, \sqrt{x}, \times, \div, \approx, \angle, \triangle, \perp, \parallel, \Omega, \mu, \lambda
+ * - Supports ->, <->, =>, <=>, <=, >=, !=, +-, ~=
+ * - Auto-subscripts common chemical formulas like H2O, CO2, H2SO4, Na2CO3, O2, Fe2O3 (while preserving A4, MP3, MP4)
  */
 export function formatScientificText(input: string): string {
   if (!input) return "";
   let out = input;
 
-  // Common LaTeX-style operators
+  // Common LaTeX-style operators & Greek/Geometry symbols
   out = out
     .replace(/\\times/g, "×")
     .replace(/\\div/g, "÷")
     .replace(/\\pm/g, "±")
+    .replace(/\\approx/g, "≈")
     .replace(/\\pi\b/g, "π")
     .replace(/\\theta\b/g, "θ")
     .replace(/\\Delta\b/g, "Δ")
+    .replace(/\\Omega\b/g, "Ω")
+    .replace(/\\mu\b/g, "μ")
+    .replace(/\\lambda\b/g, "λ")
     .replace(/\\alpha\b/g, "α")
     .replace(/\\beta\b/g, "β")
     .replace(/\\infty\b/g, "∞")
+    .replace(/\\angle\b/g, "∠")
+    .replace(/\\triangle\b/g, "△")
+    .replace(/\\perp\b/g, "⊥")
+    .replace(/\\parallel\b/g, "∥")
+    .replace(/\\degree\b|\\deg\b/g, "°")
     .replace(/\\leq/g, "≤")
     .replace(/\\geq/g, "≥")
     .replace(/\\neq/g, "≠")
     .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
     .replace(/sqrt\(([^)]+)\)/gi, "√($1)")
+    .replace(/<=>/g, "⇔")
+    .replace(/=>/g, "⇒")
     .replace(/<->/g, "⇌")
     .replace(/->/g, "→")
+    .replace(/~=/g, "≈")
     .replace(/<=/g, "≤")
     .replace(/>=/g, "≥")
     .replace(/!=/g, "≠")
@@ -113,9 +132,14 @@ export function formatScientificText(input: string): string {
   out = out.replace(/_([0-9+\-aenx])/g, (_, g1: string) => toSubscript(g1));
 
   // Auto chemical subscripts: e.g. H2O, CO2, H2SO4, O2, Na2CO3, Ca(OH)2
-  out = out.replace(/([A-Z][a-z]?|\))(\d+)/g, (_, el: string, digits: string) => {
-    return `${el}${toSubscript(digits)}`;
-  });
+  // Preserve non-chemical tokens like A4, MP3, MP4
+  out = out.replace(
+    /\b(A4|MP3|MP4)\b|([A-Z][a-z]?|\))(\d+)/g,
+    (full: string, keep: string, el: string, digits: string) => {
+      if (keep) return keep;
+      return `${el}${toSubscript(digits)}`;
+    }
+  );
 
   return out;
 }
