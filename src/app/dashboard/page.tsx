@@ -13,6 +13,7 @@ import {
   Crown,
   Loader2,
   AlertCircle,
+  Trophy,
 } from "lucide-react";
 
 interface Profile {
@@ -337,6 +338,14 @@ export default function DashboardPage() {
                       className="flex-1 text-center py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs"
                     >
                       فتح الاستوديو
+                    </Link>
+                    <Link
+                      href={`/results/${ls.id}`}
+                      className="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-extrabold text-xs flex items-center gap-1"
+                      title="نتائج الطلاب ولوحة الشرف"
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>الشرف</span>
                     </Link>
                     <button
                       onClick={() => handleDelete(ls.id)}

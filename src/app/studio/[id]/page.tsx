@@ -30,6 +30,7 @@ import {
   Film,
   ImageDown,
   Share2,
+  Trophy,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -664,8 +665,8 @@ export default function StudioPage() {
           </div>
         )}
 
-        {/* Day 6: Export & Student Share Action Bar */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Day 6–7: Export, Student Share & Honor Roll Action Bar */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             onClick={exporting ? () => { exportCancelRef.current = true; } : exportLessonVideo}
             className={`py-2.5 px-2 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 border shadow ${
@@ -695,6 +696,14 @@ export default function StudioPage() {
             <Share2 className="w-4 h-4 shrink-0" />
             <span>رابط الطلاب</span>
           </button>
+
+          <Link
+            href={`/results/${lessonId}`}
+            className="py-2.5 px-2 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5"
+          >
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span>نتائج ولوحة الشرف</span>
+          </Link>
         </div>
 
         {exporting && exportStatus && (
