@@ -32,6 +32,8 @@ import {
   Flame,
   Briefcase,
   HelpCircle,
+  Maximize2,
+  RotateCcw,
 } from "lucide-react";
 
 const DECK_THEMES = [
@@ -196,6 +198,9 @@ export default function PdfToPptxPage() {
   const [deckSummary, setDeckSummary] = useState("");
   const [slides, setSlides] = useState<DeckSlide[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [presenterOpen, setPresenterOpen] = useState(false);
+  const [showPresenterNotes, setShowPresenterNotes] = useState(true);
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
 
   const activeTheme = DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
   const activeFont = STUDIO_FONTS.find((f) => f.id === fontId) || STUDIO_FONTS[0];
@@ -226,6 +231,97 @@ export default function PdfToPptxPage() {
     }
     init();
   }, [router]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("ostaz_pdf_pptx_draft_v3");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { slides?: DeckSlide[] };
+        if (Array.isArray(parsed?.slides) && parsed.slides.length > 0) {
+          setHasSavedDraft(true);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (slides.length === 0) return;
+    try {
+      localStorage.setItem(
+        "ostaz_pdf_pptx_draft_v3",
+        JSON.stringify({
+          deckTitle,
+          deckSummary,
+          subject,
+          grade,
+          brandName,
+          themeId,
+          fontId,
+          slides,
+        })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [slides, deckTitle, deckSummary, subject, grade, brandName, themeId, fontId]);
+
+  useEffect(() => {
+    if (!presenterOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPresenterOpen(false);
+      if (e.key === "ArrowLeft") {
+        setSelectedIdx((i) => Math.min(slides.length - 1, i + 1));
+      }
+      if (e.key === "ArrowRight") {
+        setSelectedIdx((i) => Math.max(0, i - 1));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [presenterOpen, slides.length]);
+
+  function restoreSavedDraft() {
+    try {
+      const raw = localStorage.getItem("ostaz_pdf_pptx_draft_v3");
+      if (!raw) return;
+      const d = JSON.parse(raw) as {
+        deckTitle?: string;
+        deckSummary?: string;
+        subject?: string;
+        grade?: string;
+        brandName?: string;
+        themeId?: string;
+        fontId?: string;
+        slides?: DeckSlide[];
+      };
+      if (Array.isArray(d.slides) && d.slides.length > 0) {
+        setDeckTitle(d.deckTitle || "");
+        setDeckSummary(d.deckSummary || "");
+        if (d.subject) setSubject(d.subject);
+        if (d.grade) setGrade(d.grade);
+        if (d.brandName) setBrandName(d.brandName);
+        if (d.themeId) setThemeId(d.themeId);
+        if (d.fontId) setFontId(d.fontId);
+        setSlides(d.slides);
+        setSelectedIdx(0);
+        setHasSavedDraft(false);
+        setOkMsg("تم استعادة آخر مسودة عرض محفوظة تلقائياً!");
+      }
+    } catch {
+      setErrMsg("تعذر استعادة المسودة المحفوظة.");
+    }
+  }
+
+  function clearSavedDraft() {
+    try {
+      localStorage.removeItem("ostaz_pdf_pptx_draft_v3");
+    } catch {
+      // ignore
+    }
+    setHasSavedDraft(false);
+  }
 
   function processPdfFile(f: File | undefined | null) {
     if (!f) return;
@@ -559,7 +655,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v2.0
+                  v3.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -589,6 +685,30 @@ export default function PdfToPptxPage() {
           <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs sm:text-sm font-bold text-rose-200 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
             <span>{errMsg}</span>
+          </div>
+        )}
+        {hasSavedDraft && slides.length === 0 && (
+          <div className="rounded-2xl bg-sky-500/15 border border-sky-400/40 px-4 py-3 text-xs font-bold text-sky-200 flex items-center justify-between gap-2 flex-wrap">
+            <span className="flex items-center gap-1.5">
+              <RotateCcw className="w-4 h-4 text-sky-300" />
+              عندك مسودة عرض محفوظة تلقائياً من آخر جلسة.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={restoreSavedDraft}
+                className="px-3 py-1.5 rounded-xl bg-sky-400 text-slate-950 font-black"
+              >
+                استعادة المسودة
+              </button>
+              <button
+                type="button"
+                onClick={clearSavedDraft}
+                className="px-2.5 py-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300"
+              >
+                تجاهل
+              </button>
+            </div>
           </div>
         )}
         {okMsg && (
@@ -878,6 +998,14 @@ export default function PdfToPptxPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPresenterOpen(true)}
+                    className="px-4 py-2.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 hover:bg-sky-500/30 font-black text-xs flex items-center gap-1.5"
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                    معاينة العرض الكامل
+                  </button>
                   <button
                     onClick={handleDownloadPptx}
                     disabled={exportingPptx}
@@ -1437,6 +1565,318 @@ export default function PdfToPptxPage() {
                   </>
                 )}
 
+                {currentSlide.layout === "compare" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1.5">
+                      <input
+                        type="text"
+                        value={String(c.leftTitle || "")}
+                        onChange={(e) => updateSelectedContent({ leftTitle: e.target.value })}
+                        placeholder="عنوان العمود الأول"
+                        className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs font-bold text-amber-300"
+                      />
+                      <textarea
+                        rows={3}
+                        value={((c.leftItems as string[]) || []).join("\n")}
+                        onChange={(e) =>
+                          updateSelectedContent({
+                            leftItems: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean),
+                          })
+                        }
+                        placeholder="نقاط العمود الأول (كل نقطة في سطر)"
+                        className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs text-slate-100"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <input
+                        type="text"
+                        value={String(c.rightTitle || "")}
+                        onChange={(e) => updateSelectedContent({ rightTitle: e.target.value })}
+                        placeholder="عنوان العمود الثاني"
+                        className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs font-bold text-sky-300"
+                      />
+                      <textarea
+                        rows={3}
+                        value={((c.rightItems as string[]) || []).join("\n")}
+                        onChange={(e) =>
+                          updateSelectedContent({
+                            rightItems: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean),
+                          })
+                        }
+                        placeholder="نقاط العمود الثاني (كل نقطة في سطر)"
+                        className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs text-slate-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {currentSlide.layout === "mindmap" && (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      value={String(c.centerTopic || "")}
+                      onChange={(e) => updateSelectedContent({ centerTopic: e.target.value })}
+                      placeholder="الفكرة المركزية"
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs font-bold text-amber-300"
+                    />
+                    <textarea
+                      rows={3}
+                      value={((c.branches as string[]) || []).join("\n")}
+                      onChange={(e) =>
+                        updateSelectedContent({
+                          branches: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean),
+                        })
+                      }
+                      placeholder="اكتب كل فرع من الخريطة الذهنية في سطر..."
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-100"
+                    />
+                  </div>
+                )}
+
+                {currentSlide.layout === "timeline" && (
+                  <div className="flex flex-col gap-2">
+                    {((c.steps as Array<{ year: string; text: string }>) || []).map((st, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={st.year || ""}
+                          onChange={(e) => {
+                            const next = [ ...((c.steps as Array<{ year: string; text: string }>) || []) ];
+                            next[idx] = { ...next[idx], year: e.target.value };
+                            updateSelectedContent({ steps: next });
+                          }}
+                          placeholder="السنة/الخطوة"
+                          className="w-24 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1.5 text-xs font-bold text-amber-300"
+                        />
+                        <input
+                          type="text"
+                          value={st.text || ""}
+                          onChange={(e) => {
+                            const next = [ ...((c.steps as Array<{ year: string; text: string }>) || []) ];
+                            next[idx] = { ...next[idx], text: e.target.value };
+                            updateSelectedContent({ steps: next });
+                          }}
+                          placeholder="الحدث أو الوصف"
+                          className="flex-1 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1.5 text-xs text-slate-100"
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSelectedContent({
+                          steps: [
+                            ...((c.steps as Array<{ year: string; text: string }>) || []),
+                            { year: "خطوة", text: "وصف الخطوة الجديدة" },
+                          ],
+                        })
+                      }
+                      className="self-start text-[11px] font-bold text-sky-300 hover:underline"
+                    >
+                      + إضافة خطوة
+                    </button>
+                  </div>
+                )}
+
+                {currentSlide.layout === "stats" && (
+                  <div className="flex flex-col gap-2">
+                    {((c.stats as Array<{ value: string; label: string }>) || []).map((st, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={st.value || ""}
+                          onChange={(e) => {
+                            const next = [ ...((c.stats as Array<{ value: string; label: string }>) || []) ];
+                            next[idx] = { ...next[idx], value: e.target.value };
+                            updateSelectedContent({ stats: next });
+                          }}
+                          placeholder="الرقم (مثال: 95%)"
+                          className="w-24 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1.5 text-xs font-black text-amber-300"
+                        />
+                        <input
+                          type="text"
+                          value={st.label || ""}
+                          onChange={(e) => {
+                            const next = [ ...((c.stats as Array<{ value: string; label: string }>) || []) ];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            updateSelectedContent({ stats: next });
+                          }}
+                          placeholder="الوصف"
+                          className="flex-1 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1.5 text-xs text-slate-100"
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSelectedContent({
+                          stats: [
+                            ...((c.stats as Array<{ value: string; label: string }>) || []),
+                            { value: "100%", label: "مؤشر جديد" },
+                          ],
+                        })
+                      }
+                      className="self-start text-[11px] font-bold text-sky-300 hover:underline"
+                    >
+                      + إضافة رقم
+                    </button>
+                  </div>
+                )}
+
+                {currentSlide.layout === "chart" && (
+                  <div className="flex flex-col gap-2">
+                    {((c.chartData as Array<{ label: string; value: number }>) || []).map((d, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={d.label || ""}
+                          onChange={(e) => {
+                            const next = [ ...((c.chartData as Array<{ label: string; value: number }>) || []) ];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            updateSelectedContent({ chartData: next });
+                          }}
+                          placeholder="التسمية"
+                          className="flex-1 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1.5 text-xs text-slate-100"
+                        />
+                        <input
+                          type="number"
+                          value={Number(d.value) || 0}
+                          onChange={(e) => {
+                            const next = [ ...((c.chartData as Array<{ label: string; value: number }>) || []) ];
+                            next[idx] = { ...next[idx], value: Number(e.target.value) || 0 };
+                            updateSelectedContent({ chartData: next });
+                          }}
+                          className="w-20 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1.5 text-xs font-bold text-amber-300 text-center"
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSelectedContent({
+                          chartData: [
+                            ...((c.chartData as Array<{ label: string; value: number }>) || []),
+                            { label: "عنصر", value: 50 },
+                          ],
+                        })
+                      }
+                      className="self-start text-[11px] font-bold text-sky-300 hover:underline"
+                    >
+                      + إضافة عمود بياني
+                    </button>
+                  </div>
+                )}
+
+                {currentSlide.layout === "table" && (
+                  <textarea
+                    rows={4}
+                    value={((c.tableRows as string[][]) || []).map((r) => r.join(" | ")).join("\n")}
+                    onChange={(e) =>
+                      updateSelectedContent({
+                        tableRows: e.target.value
+                          .split("\n")
+                          .map((line) => line.split("|").map((cell) => cell.trim()))
+                          .filter((r) => r.some(Boolean)),
+                      })
+                    }
+                    placeholder="سطر لكل صف — افصل الأعمدة بعلامة |"
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-100 leading-relaxed"
+                  />
+                )}
+
+                {currentSlide.layout === "bilingual" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1.5">
+                      <input
+                        type="text"
+                        value={String(c.arText || "")}
+                        onChange={(e) => updateSelectedContent({ arText: e.target.value })}
+                        placeholder="المصطلح العربي"
+                        className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs font-bold text-white"
+                      />
+                      <input
+                        type="text"
+                        value={String(c.arNote || "")}
+                        onChange={(e) => updateSelectedContent({ arNote: e.target.value })}
+                        placeholder="الشرح العربي"
+                        className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs text-slate-200"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5" dir="ltr">
+                      <input
+                        type="text"
+                        value={String(c.enText || "")}
+                        onChange={(e) => updateSelectedContent({ enText: e.target.value })}
+                        placeholder="English Term"
+                        className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs font-bold text-amber-300"
+                      />
+                      <input
+                        type="text"
+                        value={String(c.enNote || "")}
+                        onChange={(e) => updateSelectedContent({ enNote: e.target.value })}
+                        placeholder="English note"
+                        className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs text-slate-200"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {currentSlide.layout === "quiz" && (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      value={String(c.quizQ || "")}
+                      onChange={(e) => updateSelectedContent({ quizQ: e.target.value })}
+                      placeholder="نص السؤال"
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs font-bold text-white"
+                    />
+                    <textarea
+                      rows={3}
+                      value={((c.quizOpts as string[]) || []).join("\n")}
+                      onChange={(e) =>
+                        updateSelectedContent({
+                          quizOpts: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean),
+                        })
+                      }
+                      placeholder="اكتب كل اختيار في سطر..."
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-100"
+                    />
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-slate-400 font-bold">الإجابة الصحيحة:</span>
+                      <select
+                        value={Number(c.quizCorrect) || 0}
+                        onChange={(e) => updateSelectedContent({ quizCorrect: Number(e.target.value) })}
+                        className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2 py-1 text-emerald-300 font-bold"
+                      >
+                        {((c.quizOpts as string[]) || ["1", "2", "3"]).map((opt, oi) => (
+                          <option key={oi} value={oi}>
+                            رقم {oi + 1}: {opt.slice(0, 24)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {currentSlide.layout === "endscreen" && (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="text"
+                      value={String(c.nextLabel || "")}
+                      onChange={(e) => updateSelectedContent({ nextLabel: e.target.value })}
+                      placeholder="نص الختام الرئيسي"
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs font-bold text-white"
+                    />
+                    <input
+                      type="text"
+                      value={String(c.playlistLabel || "")}
+                      onChange={(e) => updateSelectedContent({ playlistLabel: e.target.value })}
+                      placeholder="سطر فرعي (مثال: الدرس القادم)"
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="text-[11px] font-bold text-slate-400 block mb-1">
                     ملاحظات المذيع (تظهر في PowerPoint Presenter View + صوت الفيديو)
@@ -1470,6 +1910,157 @@ export default function PdfToPptxPage() {
           </section>
         )}
       </main>
+
+      {presenterOpen && currentSlide && (
+        <div className="fixed inset-0 z-50 bg-[#050811] flex flex-col justify-between p-3 sm:p-6">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-black text-amber-300">
+                شريحة {selectedIdx + 1} / {slides.length}
+              </span>
+              <span className="text-slate-400 hidden sm:inline">• {deckTitle}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPresenterNotes((v) => !v)}
+                className="px-3 py-1.5 rounded-xl bg-[#16233d] border border-[#2a3f66] text-slate-200 font-bold"
+              >
+                {showPresenterNotes ? "إخفاء الملاحظات" : "إظهار الملاحظات"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPresenterOpen(false)}
+                className="p-2 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-200"
+                title="إغلاق المعاينة"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 flex items-center justify-center py-4 min-h-0">
+            <div
+              style={{
+                backgroundColor: activeTheme.bgHex,
+                color: activeTheme.inkHex,
+                fontFamily: activeFont.canvasFont,
+              }}
+              className="w-full max-w-5xl aspect-video rounded-3xl border border-[#2a3f66] shadow-2xl p-6 sm:p-10 flex flex-col justify-between overflow-hidden"
+            >
+              <div className="flex items-center justify-between text-xs opacity-80">
+                <span style={{ color: activeTheme.accentHex }} className="font-black">
+                  {subject || brandName}
+                </span>
+                <span style={{ color: activeTheme.subHex }}>{grade}</span>
+              </div>
+              <div className="my-auto flex flex-col gap-3">
+                <h2 className="text-2xl sm:text-4xl font-black leading-tight">
+                  {currentSlide.title}
+                </h2>
+                {currentSlide.subtitle && (
+                  <p style={{ color: activeTheme.subHex }} className="text-sm sm:text-lg font-semibold">
+                    {currentSlide.subtitle}
+                  </p>
+                )}
+                {currentSlide.layout === "bullets" && (
+                  <ul className="flex flex-col gap-2 text-sm sm:text-xl mt-2">
+                    {((c.bullets as string[]) || []).map((b, i) => (
+                      <li key={i} className="flex items-start gap-2.5">
+                        <span
+                          style={{ backgroundColor: activeTheme.accentHex }}
+                          className="w-2.5 h-2.5 rounded-full mt-2 shrink-0"
+                        />
+                        <span>{b}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {currentSlide.layout === "rule" && (
+                  <div
+                    style={{
+                      backgroundColor: activeTheme.cardHex,
+                      borderRightColor: activeTheme.accentHex,
+                    }}
+                    className="rounded-2xl p-4 sm:p-6 border-r-4 text-base sm:text-2xl font-black"
+                  >
+                    {String(c.rule || "")}
+                  </div>
+                )}
+                {currentSlide.layout === "stats" && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-2">
+                    {((c.stats as Array<{ value: string; label: string }>) || []).map((st, i) => (
+                      <div
+                        key={i}
+                        style={{ backgroundColor: activeTheme.cardHex }}
+                        className="rounded-2xl p-4 text-center"
+                      >
+                        <div style={{ color: activeTheme.accentHex }} className="text-2xl sm:text-4xl font-black">
+                          {st.value}
+                        </div>
+                        <div className="text-xs sm:text-sm opacity-85 mt-1">{st.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {currentSlide.layout === "quiz" && (
+                  <div className="flex flex-col gap-2 text-sm sm:text-xl mt-2">
+                    <div className="font-black">{String(c.quizQ || "")}</div>
+                    {((c.quizOpts as string[]) || []).map((opt, i) => (
+                      <div
+                        key={i}
+                        style={{ backgroundColor: activeTheme.cardHex }}
+                        className={`rounded-xl px-4 py-2 ${
+                          Number(c.quizCorrect) === i ? "ring-2 ring-emerald-400 font-black" : ""
+                        }`}
+                      >
+                        {opt}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center justify-between text-xs opacity-70">
+                <span>{brandName}</span>
+                <span>{selectedIdx + 1} / {slides.length}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 max-w-5xl w-full mx-auto">
+            {showPresenterNotes && currentSlide.speaker_notes && (
+              <div className="rounded-2xl bg-[#111a2e] border border-[#2a3f66] px-4 py-2.5 text-xs sm:text-sm text-slate-200 max-h-24 overflow-y-auto leading-relaxed">
+                <span className="font-black text-amber-300 ml-1.5">ملاحظات المذيع:</span>
+                {currentSlide.speaker_notes}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={selectedIdx === 0}
+                onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
+                className="px-5 py-2.5 rounded-2xl bg-[#16233d] border border-[#2a3f66] text-white font-black text-xs flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <ArrowRight className="w-4 h-4" /> السابقة
+              </button>
+              <div className="flex-1 h-1.5 bg-[#1e2d4a] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-all"
+                  style={{ width: `${Math.round(((selectedIdx + 1) / slides.length) * 100)}%` }}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={selectedIdx === slides.length - 1}
+                onClick={() => setSelectedIdx((i) => Math.min(slides.length - 1, i + 1))}
+                className="px-5 py-2.5 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 disabled:opacity-40"
+              >
+                التالية <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -62,11 +62,13 @@ export default function DashboardPage() {
   const [subjectFilter, setSubjectFilter] = useState("الكل");
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [tplLoadingId, setTplLoadingId] = useState<string | null>(null);
+  // Day 36: Long-Text-to-Series Splitter
   const [seriesOpen, setSeriesOpen] = useState(false);
   const [seriesText, setSeriesText] = useState("");
   const [seriesParts, setSeriesParts] = useState(3);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesMsg, setSeriesMsg] = useState<string | null>(null);
+  // Day 58: Group lessons by subject series toggle
   const [groupBySubject, setGroupBySubject] = useState(false);
   const [dashTab, setDashTab] = useState<"lessons" | "templates" | "brand">("lessons");
 
@@ -226,6 +228,7 @@ export default function DashboardPage() {
     }
   }
 
+  // Day 36: Split long unit/chapter text into connected lessons
   async function handleSplitSeries() {
     const uid = profile?.id || userId;
     if (!uid) return;
@@ -330,6 +333,7 @@ export default function DashboardPage() {
     setLessons((prev) => prev.filter((l) => l.id !== id));
   }
 
+  // Day 11: Duplicate entire lesson + all slides in cloud
   async function handleDuplicateLesson(ls: Lesson) {
     const uid = profile?.id || userId;
     if (!uid) return;
@@ -376,6 +380,7 @@ export default function DashboardPage() {
     }
   }
 
+  // Day 15: Create complete lesson from Pro Subject Template in 1 tap
   async function handleCreateFromTemplate(tpl: LessonTemplate) {
     const uid = profile?.id || userId;
     if (!uid) return;
@@ -519,6 +524,7 @@ export default function DashboardPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-4 flex flex-col gap-4">
+        {/* Clean 3-Tab Segmented Switcher (De-Clutter Pass) */}
         <div className="grid grid-cols-3 gap-1.5 bg-[#111a2e] border border-[#1e2d4a] p-1 rounded-2xl">
           <button
             type="button"
@@ -557,374 +563,381 @@ export default function DashboardPage() {
 
         {dashTab === "lessons" && (
           <>
-            <form
-              onSubmit={handleCreateLesson}
-              className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 sm:p-5 flex flex-col gap-3"
-            >
-              <h2 className="text-sm sm:text-base font-black text-amber-400 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4" /> إنشاء درس شرح جديد (محفوظ على السحابة)
-              </h2>
+        <form
+          onSubmit={handleCreateLesson}
+          className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 sm:p-5 flex flex-col gap-3"
+        >
+          <h2 className="text-sm sm:text-base font-black text-amber-400 flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4" /> إنشاء درس شرح جديد (محفوظ على
+            السحابة)
+          </h2>
 
-              {errMsg && (
-                <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs font-bold text-rose-200 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                  <span>{errMsg}</span>
-                </div>
-              )}
+          {errMsg && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs font-bold text-rose-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <span>{errMsg}</span>
+            </div>
+          )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="عنوان الدرس (مثال: الحملة الفرنسية على مصر)"
-                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
-                />
-                <input
-                  type="text"
-                  value={newSubject}
-                  onChange={(e) => setNewSubject(e.target.value)}
-                  placeholder="المادة الدراسية"
-                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"
-                />
-                <input
-                  type="text"
-                  value={newGrade}
-                  onChange={(e) => setNewGrade(e.target.value)}
-                  placeholder="الصف الدراسي"
-                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"
-                />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input
+              type="text"
+              required
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="عنوان الدرس (مثال: الحملة الفرنسية على مصر)"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
+            />
+            <input
+              type="text"
+              value={newSubject}
+              onChange={(e) => setNewSubject(e.target.value)}
+              placeholder="المادة الدراسية"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"
+            />
+            <input
+              type="text"
+              value={newGrade}
+              onChange={(e) => setNewGrade(e.target.value)}
+              placeholder="الصف الدراسي"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={creating}
+            className="sm:self-start px-5 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-60"
+          >
+            {creating ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
+            إنشاء الدرس وفتح الاستوديو
+          </button>
+        </form>
+        <Link
+          href="/pdf-to-pptx"
+          className="group relative overflow-hidden rounded-3xl border border-amber-400/40 bg-gradient-to-l from-amber-500/20 via-orange-500/10 to-[#111a2e] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-amber-300/70 transition shadow-lg"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 shrink-0 shadow">
+              <Presentation className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black text-white">
+                  استوديو تحويل PDF إلى بوربوينت احترافي
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-black">
+                  جديد PRO
+                </span>
               </div>
-              <button
-                type="submit"
-                disabled={creating}
-                className="sm:self-start px-5 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-60"
-              >
-                {creating ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Plus className="w-4 h-4" />
-                )}
-                إنشاء الدرس وفتح الاستوديو
-              </button>
-            </form>
-            <Link
-              href="/pdf-to-pptx"
-              className="group relative overflow-hidden rounded-3xl border border-amber-400/40 bg-gradient-to-l from-amber-500/20 via-orange-500/10 to-[#111a2e] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-amber-300/70 transition shadow-lg"
-            >
-              <div className="flex items-start gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 shrink-0 shadow">
-                  <Presentation className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm sm:text-base font-black text-white">
-                      استوديو تحويل PDF إلى بوربوينت احترافي
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-black">
-                      جديد PRO
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 mt-1">
-                    ارفع أي ملزمة أو كتاب PDF (عربي أو ممسوح ضوئياً) ليقرأه Gemini ويحوله لعرض PowerPoint فاخر بـ 12 قالب وتعديل فوري وفتحه كفيديو داخل الاستوديو.
-                  </p>
-                </div>
-              </div>
-              <span className="self-start sm:self-center shrink-0 px-4 py-2 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-black text-xs transition">
-                افتح الاستوديو الآن ←
-              </span>
-            </Link>
+              <p className="text-xs text-slate-300 mt-1">
+                ارفع أي ملزمة أو كتاب PDF (عربي أو ممسوح ضوئياً) ليقرأه Gemini ويحوله لعرض PowerPoint فاخر بـ 12 قالب وتعديل فوري وفتحه كفيديو داخل الاستوديو.
+              </p>
+            </div>
+          </div>
+          <span className="self-start sm:self-center shrink-0 px-4 py-2 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-black text-xs transition">
+            افتح الاستوديو الآن ←
+          </span>
+        </Link>
+
+
           </>
         )}
 
         {dashTab === "templates" && (
           <>
-            <section className="bg-[#111a2e] border border-purple-500/35 rounded-3xl p-4 flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={() => setSeriesOpen((v) => !v)}
-                className="w-full flex items-center justify-between gap-2 text-right"
-              >
-                <span className="text-sm font-black text-purple-300 flex items-center gap-1.5">
-                  <Layers className="w-4 h-4" />
-                  تقطيع وحدة أو فصل طويل إلى سلسلة دروس (AI)
-                </span>
-                <span className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-purple-500/15 text-purple-200 border border-purple-400/30">
-                  {seriesOpen ? "إخفاء" : "فتح"}
-                </span>
-              </button>
-              {seriesOpen && (
-                <div className="flex flex-col gap-2.5 pt-1">
-                  <textarea
-                    rows={4}
-                    value={seriesText}
-                    onChange={(e) => setSeriesText(e.target.value)}
-                    placeholder="الصق هنا نص الفصل أو الوحدة أو عناوين الدروس، وسيقسمه الذكاء الاصطناعي إلى سلسلة حلقات مترابطة في مكتبتك..."
-                    className="w-full rounded-2xl bg-[#0b1120] border border-[#2a3f66] p-3 text-xs text-white focus:outline-none focus:border-purple-400"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-400">عدد الأجزاء:</span>
-                      {[3, 4, 5].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setSeriesParts(n)}
-                          className={`px-3 py-1 rounded-xl text-xs font-black border ${
-                            seriesParts === n
-                              ? "bg-purple-500 text-white border-purple-400"
-                              : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
-                          }`}
-                        >
-                          {n} دروس
-                        </button>
-                      ))}
-                    </div>
+        {/* Day 36: Long-Text-to-Series Splitter */}
+        <section className="bg-[#111a2e] border border-purple-500/35 rounded-3xl p-4 flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => setSeriesOpen((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-right"
+          >
+            <span className="text-sm font-black text-purple-300 flex items-center gap-1.5">
+              <Layers className="w-4 h-4" />
+              تقطيع وحدة أو فصل طويل إلى سلسلة دروس (AI)
+            </span>
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-purple-500/15 text-purple-200 border border-purple-400/30">
+              {seriesOpen ? "إخفاء" : "فتح"}
+            </span>
+          </button>
+          {seriesOpen && (
+            <div className="flex flex-col gap-2.5 pt-1">
+              <textarea
+                rows={4}
+                value={seriesText}
+                onChange={(e) => setSeriesText(e.target.value)}
+                placeholder="الصق هنا نص الفصل أو الوحدة أو عناوين الدروس، وسيقسمه الذكاء الاصطناعي إلى سلسلة حلقات مترابطة في مكتبتك..."
+                className="w-full rounded-2xl bg-[#0b1120] border border-[#2a3f66] p-3 text-xs text-white focus:outline-none focus:border-purple-400"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-400">عدد الأجزاء:</span>
+                  {[3, 4, 5].map((n) => (
                     <button
+                      key={n}
                       type="button"
-                      onClick={handleSplitSeries}
-                      disabled={seriesLoading}
-                      className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-black text-xs flex items-center gap-1.5 disabled:opacity-50"
+                      onClick={() => setSeriesParts(n)}
+                      className={`px-3 py-1 rounded-xl text-xs font-black border ${
+                        seriesParts === n
+                          ? "bg-purple-500 text-white border-purple-400"
+                          : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                      }`}
                     >
-                      {seriesLoading ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5" />
-                      )}
-                      إنشاء السلسلة الآن
+                      {n} دروس
                     </button>
-                  </div>
-                  {seriesMsg && (
-                    <div className="text-xs font-bold text-purple-200 bg-purple-500/10 border border-purple-400/30 rounded-xl px-3 py-2">
-                      {seriesMsg}
-                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSplitSeries}
+                  disabled={seriesLoading}
+                  className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-black text-xs flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {seriesLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
                   )}
+                  إنشاء السلسلة الآن
+                </button>
+              </div>
+              {seriesMsg && (
+                <div className="text-xs font-bold text-purple-200 bg-purple-500/10 border border-purple-400/30 rounded-xl px-3 py-2">
+                  {seriesMsg}
                 </div>
               )}
-            </section>
+            </div>
+          )}
+        </section>
 
-            <section className="flex flex-col gap-2.5">
-              <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-1.5">
-                ⚡ قوالب مواد جاهزة بضغطة واحدة (ابدأ الإنتاج في ثانيتين)
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {LESSON_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    disabled={tplLoadingId !== null}
-                    onClick={() => handleCreateFromTemplate(tpl)}
-                    className="text-right bg-[#111a2e] hover:bg-[#16233d] border border-[#2a3f66] hover:border-amber-400/60 rounded-2xl p-3 flex flex-col gap-1 transition disabled:opacity-50"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-lg">{tpl.emoji}</span>
-                      {tplLoadingId === tpl.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                      ) : (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
-                          {tpl.subject}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs font-black text-white">{tpl.name}</div>
-                    <div className="text-[10px] text-slate-400 leading-snug">
-                      {tpl.desc}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
+        {/* Day 15: 6 Pro Subject Templates (1-Tap Instant Lesson) */}
+        <section className="flex flex-col gap-2.5">
+          <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-1.5">
+            ⚡ قوالب مواد جاهزة بضغطة واحدة (ابدأ الإنتاج في ثانيتين)
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {LESSON_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                disabled={tplLoadingId !== null}
+                onClick={() => handleCreateFromTemplate(tpl)}
+                className="text-right bg-[#111a2e] hover:bg-[#16233d] border border-[#2a3f66] hover:border-amber-400/60 rounded-2xl p-3 flex flex-col gap-1 transition disabled:opacity-50"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-lg">{tpl.emoji}</span>
+                  {tplLoadingId === tpl.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                  ) : (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                      {tpl.subject}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-black text-white">{tpl.name}</div>
+                <div className="text-[10px] text-slate-400 leading-snug">
+                  {tpl.desc}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
           </>
         )}
 
         {dashTab === "brand" && (
-          <form
-            onSubmit={handleSaveBrand}
-            className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3.5 flex flex-wrap items-center gap-2"
+        <form
+          onSubmit={handleSaveBrand}
+          className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3.5 flex flex-wrap items-center gap-2"
+        >
+          <span className="text-xs font-black text-sky-300 shrink-0">
+            🏷️ اسمك / علامتك المائية (على السبورة والملزمة):
+          </span>
+          <input
+            type="text"
+            value={brandInput}
+            onChange={(e) => setBrandInput(e.target.value)}
+            placeholder="مثال: مستر أحمد — سلسلة الأوائل • 010xxxxxxxx"
+            className="flex-1 min-w-[200px] rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+          />
+          <button
+            type="submit"
+            disabled={savingBrand}
+            className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1 disabled:opacity-50"
           >
-            <span className="text-xs font-black text-sky-300 shrink-0">
-              🏷️ اسمك / علامتك المائية (على السبورة والملزمة):
-            </span>
-            <input
-              type="text"
-              value={brandInput}
-              onChange={(e) => setBrandInput(e.target.value)}
-              placeholder="مثال: مستر أحمد — سلسلة الأوائل • 010xxxxxxxx"
-              className="flex-1 min-w-[200px] rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
-            />
-            <button
-              type="submit"
-              disabled={savingBrand}
-              className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1 disabled:opacity-50"
-            >
-              {brandSaved ? <Check className="w-3.5 h-3.5" /> : null}
-              {brandSaved ? "تم الحفظ!" : savingBrand ? "جاري الحفظ..." : "حفظ العلامة"}
-            </button>
-          </form>
+            {brandSaved ? <Check className="w-3.5 h-3.5" /> : null}
+            {brandSaved ? "تم الحفظ!" : savingBrand ? "جاري الحفظ..." : "حفظ العلامة"}
+          </button>
+        </form>
+
         )}
 
         {dashTab === "lessons" && (
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h3 className="text-sm font-extrabold text-slate-300 flex items-center gap-1.5">
-                <BookOpen className="w-4 h-4 text-sky-400" /> مكتبة دروسك (
-                {filteredLessons.length} / {lessons.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setGroupBySubject((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border shrink-0 ${
-                  groupBySubject
-                    ? "bg-amber-500 text-slate-950 border-amber-400"
-                    : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
-                }`}
-              >
-                {groupBySubject ? "📂 مجمّع بالمواد" : "🗂️ تجميع بالمواد"}
-              </button>
-              <div className="relative flex-1 min-w-[180px] max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ابحث بالعنوان أو الصف..."
-                  className="w-full rounded-xl bg-[#111a2e] border border-[#2a3f66] pr-8 pl-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
-                />
-              </div>
+        <section>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-extrabold text-slate-300 flex items-center gap-1.5">
+              <BookOpen className="w-4 h-4 text-sky-400" /> مكتبة دروسك (
+              {filteredLessons.length} / {lessons.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() => setGroupBySubject((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border shrink-0 ${
+                groupBySubject
+                  ? "bg-amber-500 text-slate-950 border-amber-400"
+                  : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+              }`}
+            >
+              {groupBySubject ? "📂 مجمّع بالمواد" : "🗂️ تجميع بالمواد"}
+            </button>
+            <div className="relative flex-1 min-w-[180px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث بالعنوان أو الصف..."
+                className="w-full rounded-xl bg-[#111a2e] border border-[#2a3f66] pr-8 pl-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+              />
             </div>
+          </div>
 
-            {subjects.length > 2 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2">
-                {subjects.map((sub) => (
-                  <button
-                    key={sub}
-                    type="button"
-                    onClick={() => setSubjectFilter(sub)}
-                    className={`px-3 py-1 rounded-xl text-xs font-extrabold shrink-0 border ${
-                      subjectFilter === sub
-                        ? "bg-amber-500 text-slate-950 border-amber-400"
-                        : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
-                    }`}
-                  >
-                    {sub}
-                  </button>
-                ))}
-              </div>
-            )}
-            {lessons.length === 0 ? (
-              <div className="bg-[#111a2e] border border-dashed border-[#2a3f66] rounded-3xl p-8 text-center text-slate-400 text-sm">
-                لا توجد دروس بعد—اكتب عنوان أول درس فوق واضغط «إنشاء الدرس» للبدء!
-              </div>
-            ) : groupBySubject ? (
-              <div className="flex flex-col gap-4">
-                {Array.from(
-                  new Set(filteredLessons.map((l) => (l.subject || "عام").trim()))
-                ).map((subName) => {
-                  const subItems = filteredLessons.filter(
-                    (l) => (l.subject || "عام").trim() === subName
-                  );
-                  return (
-                    <div
-                      key={subName}
-                      className="bg-[#111a2e]/70 border border-[#1e2d4a] rounded-3xl p-4 flex flex-col gap-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-black text-amber-400">
-                          📚 {subName}
-                        </span>
-                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30">
-                          {subItems.length} درس
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {subItems.map((ls) => (
-                          <Link
-                            key={ls.id}
-                            href={`/studio/${ls.id}`}
-                            className="rounded-2xl bg-[#0b1120] border border-[#2a3f66] hover:border-amber-400 p-3 flex items-center justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-black text-white truncate">
-                                {ls.title}
-                              </div>
-                              <div className="text-[10px] text-slate-400">
-                                {ls.grade}
-                              </div>
-                            </div>
-                            <span className="px-2.5 py-1 rounded-xl bg-sky-500 text-slate-950 font-black text-[11px] shrink-0">
-                              فتح
-                            </span>
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {filteredLessons.map((ls) => (
+          {subjects.length > 2 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2">
+              {subjects.map((sub) => (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setSubjectFilter(sub)}
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold shrink-0 border ${
+                    subjectFilter === sub
+                      ? "bg-amber-500 text-slate-950 border-amber-400"
+                      : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          )}
+          {lessons.length === 0 ? (
+            <div className="bg-[#111a2e] border border-dashed border-[#2a3f66] rounded-3xl p-8 text-center text-slate-400 text-sm">
+              لا توجد دروس بعد—اكتب عنوان أول درس فوق واضغط «إنشاء الدرس» للبدء!
+            </div>
+          ) : groupBySubject ? (
+            <div className="flex flex-col gap-4">
+              {Array.from(
+                new Set(filteredLessons.map((l) => (l.subject || "عام").trim()))
+              ).map((subName) => {
+                const subItems = filteredLessons.filter(
+                  (l) => (l.subject || "عام").trim() === subName
+                );
+                return (
                   <div
-                    key={ls.id}
-                    className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-amber-500/40 transition"
+                    key={subName}
+                    className="bg-[#111a2e]/70 border border-[#1e2d4a] rounded-3xl p-4 flex flex-col gap-3"
                   >
-                    <div>
-                      <div className="text-xs font-bold text-amber-400 mb-1">
-                        {ls.subject} • {ls.grade}
-                      </div>
-                      <h4 className="text-base font-black text-white">
-                        {ls.title}
-                      </h4>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-black text-amber-400">
+                        📚 {subName}
+                      </span>
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30">
+                        {subItems.length} درس
+                      </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1e2d4a]">
-                      <Link
-                        href={`/studio/${ls.id}`}
-                        className="flex-1 text-center py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs"
-                      >
-                        فتح الاستوديو
-                      </Link>
-                      <Link
-                        href={`/results/${ls.id}`}
-                        className="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-extrabold text-xs flex items-center gap-1"
-                        title="نتائج الطلاب ولوحة الشرف"
-                      >
-                        <Trophy className="w-3.5 h-3.5" />
-                        <span>الشرف</span>
-                      </Link>
-                      <Link
-                        href={`/handout/${ls.id}`}
-                        className="px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-extrabold text-xs flex items-center gap-1"
-                        title="ملزمة الطالب A4 PDF"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>ملزمة</span>
-                      </Link>
-                      <button
-                        onClick={() => handleDuplicateLesson(ls)}
-                        disabled={duplicatingId === ls.id}
-                        className="p-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 disabled:opacity-50"
-                        title="نسخ الدرس بالكامل"
-                      >
-                        {duplicatingId === ls.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        onClick={() => handleDelete(ls.id)}
-                        className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30"
-                        title="حذف الدرس"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {subItems.map((ls) => (
+                        <Link
+                          key={ls.id}
+                          href={`/studio/${ls.id}`}
+                          className="rounded-2xl bg-[#0b1120] border border-[#2a3f66] hover:border-amber-400 p-3 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">
+                              {ls.title}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {ls.grade}
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-xl bg-sky-500 text-slate-950 font-black text-[11px] shrink-0">
+                            فتح
+                          </span>
+                        </Link>
+                      ))}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredLessons.map((ls) => (
+                <div
+                  key={ls.id}
+                  className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-amber-500/40 transition"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-amber-400 mb-1">
+                      {ls.subject} • {ls.grade}
+                    </div>
+                    <h4 className="text-base font-black text-white">
+                      {ls.title}
+                    </h4>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1e2d4a]">
+                    <Link
+                      href={`/studio/${ls.id}`}
+                      className="flex-1 text-center py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs"
+                    >
+                      فتح الاستوديو
+                    </Link>
+                    <Link
+                      href={`/results/${ls.id}`}
+                      className="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-extrabold text-xs flex items-center gap-1"
+                      title="نتائج الطلاب ولوحة الشرف"
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>الشرف</span>
+                    </Link>
+                    <Link
+                      href={`/handout/${ls.id}`}
+                      className="px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-extrabold text-xs flex items-center gap-1"
+                      title="ملزمة الطالب A4 PDF"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>ملزمة</span>
+                    </Link>
+                    <button
+                      onClick={() => handleDuplicateLesson(ls)}
+                      disabled={duplicatingId === ls.id}
+                      className="p-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 disabled:opacity-50"
+                      title="نسخ الدرس بالكامل"
+                    >
+                      {duplicatingId === ls.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      onClick={() => handleDelete(ls.id)}
+                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30"
+                      title="حذف الدرس"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
         )}
       </main>
     </div>
