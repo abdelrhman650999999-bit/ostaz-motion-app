@@ -14,6 +14,8 @@ import {
   Loader2,
   AlertCircle,
   Trophy,
+  FileText,
+  Check,
 } from "lucide-react";
 
 interface Profile {
@@ -46,6 +48,9 @@ export default function DashboardPage() {
   const [newTitle, setNewTitle] = useState("");
   const [newSubject, setNewSubject] = useState("دراسات اجتماعية");
   const [newGrade, setNewGrade] = useState("الثالث الإعدادي");
+  const [brandInput, setBrandInput] = useState("");
+  const [savingBrand, setSavingBrand] = useState(false);
+  const [brandSaved, setBrandSaved] = useState(false);
 
   async function loadData() {
     const {
@@ -84,7 +89,10 @@ export default function DashboardPage() {
       .eq("user_id", uid)
       .order("created_at", { ascending: false });
 
-    if (prof) setProfile(prof as Profile);
+    if (prof) {
+      setProfile(prof as Profile);
+      setBrandInput((prof.brand_name as string) || (prof.full_name as string) || "");
+    }
     if (less) setLessons(less as Lesson[]);
     setLoading(false);
   }
@@ -205,6 +213,22 @@ export default function DashboardPage() {
     setLessons((prev) => prev.filter((l) => l.id !== id));
   }
 
+  async function handleSaveBrand(e: React.FormEvent) {
+    e.preventDefault();
+    const uid = profile?.id || userId;
+    if (!uid) return;
+    setSavingBrand(true);
+    setBrandSaved(false);
+    await supabase
+      .from("profiles")
+      .update({ brand_name: brandInput.trim() })
+      .eq("id", uid);
+    setProfile((prev) => (prev ? { ...prev, brand_name: brandInput.trim() } : prev));
+    setSavingBrand(false);
+    setBrandSaved(true);
+    setTimeout(() => setBrandSaved(false), 2500);
+  }
+
   async function handleLogout() {
     await supabase.auth.signOut();
     router.replace("/");
@@ -308,6 +332,31 @@ export default function DashboardPage() {
           </button>
         </form>
 
+        {/* Day 10: Custom Teacher Branding & Watermark Bar */}
+        <form
+          onSubmit={handleSaveBrand}
+          className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3.5 flex flex-wrap items-center gap-2"
+        >
+          <span className="text-xs font-black text-sky-300 shrink-0">
+            🏷️ اسمك / علامتك المائية (على السبورة والملزمة):
+          </span>
+          <input
+            type="text"
+            value={brandInput}
+            onChange={(e) => setBrandInput(e.target.value)}
+            placeholder="مثال: مستر أحمد — سلسلة الأوائل • 010xxxxxxxx"
+            className="flex-1 min-w-[200px] rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+          />
+          <button
+            type="submit"
+            disabled={savingBrand}
+            className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1 disabled:opacity-50"
+          >
+            {brandSaved ? <Check className="w-3.5 h-3.5" /> : null}
+            {brandSaved ? "تم الحفظ!" : savingBrand ? "جاري الحفظ..." : "حفظ العلامة"}
+          </button>
+        </form>
+
         <section>
           <h3 className="text-sm font-extrabold text-slate-300 mb-3 flex items-center gap-1.5">
             <BookOpen className="w-4 h-4 text-sky-400" /> دروسك المحفوظة (
@@ -346,6 +395,14 @@ export default function DashboardPage() {
                     >
                       <Trophy className="w-3.5 h-3.5" />
                       <span>الشرف</span>
+                    </Link>
+                    <Link
+                      href={`/handout/${ls.id}`}
+                      className="px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-extrabold text-xs flex items-center gap-1"
+                      title="ملزمة الطالب A4 PDF"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>ملزمة</span>
                     </Link>
                     <button
                       onClick={() => handleDelete(ls.id)}

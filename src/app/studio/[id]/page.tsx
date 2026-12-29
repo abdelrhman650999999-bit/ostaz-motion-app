@@ -34,6 +34,7 @@ import {
   Trophy,
   ImagePlus,
   X,
+  FileText,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -102,6 +103,7 @@ export default function StudioPage() {
   const [subject, setSubject] = useState("");
   const [grade, setGrade] = useState("");
   const [shareCode, setShareCode] = useState("");
+  const [teacherBrand, setTeacherBrand] = useState("أستاذ موشن PRO");
   const [surface, setSurface] = useState("whiteboard");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
   const [pointerMode, setPointerMode] = useState<"hand" | "laser" | "none">("hand");
@@ -727,7 +729,7 @@ export default function StudioPage() {
         )}
 
         {/* Day 6–7: Export, Student Share & Honor Roll Action Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           <button
             onClick={exporting ? () => { exportCancelRef.current = true; } : exportLessonVideo}
             className={`py-2.5 px-2 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 border shadow ${
@@ -765,6 +767,14 @@ export default function StudioPage() {
             <Trophy className="w-4 h-4 shrink-0" />
             <span>نتائج ولوحة الشرف</span>
           </Link>
+
+          <Link
+            href={`/handout/${lessonId}`}
+            className="col-span-2 sm:col-span-1 py-2.5 px-2 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 text-indigo-200 font-black text-xs flex items-center justify-center gap-1.5"
+          >
+            <FileText className="w-4 h-4 shrink-0" />
+            <span>ملزمة A4 PDF</span>
+          </Link>
         </div>
 
         {exporting && exportStatus && (
@@ -792,6 +802,7 @@ export default function StudioPage() {
         {active && (
           <div className="flex flex-col gap-2">
             <WhiteboardCanvas
+              brandName={teacherBrand}
               externalCanvasRef={canvasRef}
               slide={active}
               slideIndex={activeIdx}
