@@ -758,7 +758,7 @@ export default function StudentLessonPage() {
                         subject: lesson?.subject || "",
                         score: submitted.score,
                         total: submitted.total,
-                        teacherBrand: brandName || "أستاذ موشن PRO",
+                        teacherBrand: "أستاذ موشن PRO",
                       })
                     }
                     className="px-5 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5"
