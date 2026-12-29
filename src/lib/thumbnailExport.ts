@@ -174,6 +174,35 @@ export async function renderThumbnailPNG(params: {
   roundRect(ctx, 20, 20, W - 40, H - 40, 28);
   ctx.stroke();
 
+  // Pack AC (v96): Cinema L-corner viewfinder brackets + subtle halftone dots
+  ctx.save();
+  ctx.strokeStyle = accent2;
+  ctx.lineWidth = isReels ? 8 : 6;
+  const brk = isReels ? 56 : 42;
+  const pad = 42;
+  const corners = [
+    [pad, pad, 1, 1],
+    [W - pad, pad, -1, 1],
+    [pad, H - pad, 1, -1],
+    [W - pad, H - pad, -1, -1],
+  ];
+  for (const [cx, cy, dx, dy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(cx + dx * brk, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + dy * brk);
+    ctx.stroke();
+  }
+  ctx.fillStyle = `${accent}33`;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 5; col++) {
+      ctx.beginPath();
+      ctx.arc(82 + col * 24, 82 + row * 24, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
   // Optional lesson diagram/map image
   const img = imageDataUrl ? await loadImg(imageDataUrl) : null;
   if (img) {
@@ -294,6 +323,22 @@ export async function renderThumbnailPNG(params: {
     footerY - 3,
     isReels ? 460 : 320
   );
+
+  // Pack AC (v96): High-CTR Play HD Badge (bottom-left on 16:9, above brand on 9:16)
+  if (!isReels) {
+    ctx.save();
+    ctx.fillStyle = "rgba(15,23,42,0.82)";
+    ctx.strokeStyle = `${accent2}AA`;
+    ctx.lineWidth = 3;
+    roundRect(ctx, 68, footerY - 46, 250, 66, 20);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = accent2;
+    ctx.textAlign = "center";
+    ctx.font = `900 24px ${fontFamily}`;
+    ctx.fillText("▶ شرح كامل HD", 193, footerY - 4);
+    ctx.restore();
+  }
 
   return canvas.toDataURL("image/png");
 }

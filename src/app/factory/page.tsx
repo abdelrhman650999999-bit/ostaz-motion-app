@@ -39,6 +39,7 @@ export default function FactoryPage() {
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [stats, setStats] = useState<FactoryStats>({
     lessons: 0,
     slides: 0,
@@ -129,6 +130,10 @@ export default function FactoryPage() {
       swActive,
       bySubject,
     });
+    try {
+      const savedTs = localStorage.getItem("ostaz_last_backup_at");
+      if (savedTs) setLastBackupAt(savedTs);
+    } catch {}
     setLoading(false);
   }
 
@@ -165,7 +170,7 @@ export default function FactoryPage() {
       const backupPayload = {
         app: "OstazMotion PRO",
         exportedAt: new Date().toISOString(),
-        milestone: "OstazMotion PRO v74",
+        milestone: "OstazMotion PRO v98",
         lessons: lessons || [],
         slides: slidesRes.data || [],
         quiz_attempts: attemptsRes.data || [],
@@ -182,6 +187,11 @@ export default function FactoryPage() {
         .slice(0, 10)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const nowStr = new Date().toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" });
+      try {
+        localStorage.setItem("ostaz_last_backup_at", nowStr);
+      } catch {}
+      setLastBackupAt(nowStr);
       setMsg("تم تنزيل النسخة الاحتياطية الكاملة (JSON) بنجاح!");
     } catch {
       setMsg("تعذر تصدير النسخة الاحتياطية، جرب مرة تانية.");
@@ -385,9 +395,16 @@ export default function FactoryPage() {
             )}
 
             <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-5 flex flex-col gap-3">
-              <h2 className="text-sm font-black text-amber-400">
-                حماية بياناتك: نسخ احتياطي واستعادة كاملة
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-black text-amber-400">
+                  حماية بياناتك: نسخ احتياطي واستعادة كاملة
+                </h2>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#0b1120] border border-[#2a3f66] text-slate-300">
+                  {lastBackupAt
+                    ? `آخر نسخة: ${lastBackupAt}`
+                    : `متوسط الشرائح/درس: ${stats.lessons > 0 ? Math.round((stats.slides / stats.lessons) * 10) / 10 : 0}`}
+                </span>
+              </div>
               <p className="text-xs text-slate-400 leading-relaxed">
                 صدّر كل دروسك وشرائحك ونتائج الطلاب كملف JSON، أو استعد أي نسخة احتياطية سابقة مباشرة لحسابك السحابي بضغطة واحدة.
               </p>

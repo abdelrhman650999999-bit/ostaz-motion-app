@@ -785,6 +785,33 @@ export default function StudioPage() {
     setStatusMsg({ text: "تم نسخ إعلان الدرس الجاهز لواتساب وتليجرام!" });
   }
 
+  // Pack AE (v98): 1-Tap Cloud Slide Reorder (swaps order_index in Supabase)
+  async function reorderActiveSlide(dir: -1 | 1) {
+    const targetIdx = activeIdx + dir;
+    if (targetIdx < 0 || targetIdx >= slides.length) return;
+    setIsPlaying(false);
+    const next = [...slides];
+    const [moved] = next.splice(activeIdx, 1);
+    next.splice(targetIdx, 0, moved);
+    const reindexed = next.map((sl, i) => ({ ...sl, order_index: i }));
+    setSlides(reindexed);
+    setActiveIdx(targetIdx);
+
+    const a = reindexed[activeIdx];
+    const b = reindexed[targetIdx];
+    const res = await Promise.all([
+      supabase.from("slides").update({ order_index: a.order_index }).eq("id", a.id),
+      supabase.from("slides").update({ order_index: b.order_index }).eq("id", b.id),
+    ]);
+    const err = res.find((r) => r.error)?.error;
+    if (err) {
+      setStatusMsg({ text: err.message, isError: true });
+    } else {
+      setStatusMsg({ text: `تم نقل الشريحة إلى الترتيب ${targetIdx + 1}` });
+      setTimeout(() => setStatusMsg(null), 1600);
+    }
+  }
+
   async function saveCurrentSlide() {
     const activeSl = slides[activeIdx];
     if (!activeSl) return;
@@ -2791,6 +2818,28 @@ ${seoPack.hashtags.join(" ")}`}
           >
             <Plus className="w-3.5 h-3.5" /> شريحة
           </button>
+          {slides.length > 1 && (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => reorderActiveSlide(-1)}
+                disabled={activeIdx === 0}
+                title="تقديم الشريحة خطوة"
+                className="px-2 py-2 rounded-xl bg-[#111a2e] border border-[#1e2d4a] text-sky-300 text-xs font-black disabled:opacity-35"
+              >
+                → نقل
+              </button>
+              <button
+                type="button"
+                onClick={() => reorderActiveSlide(1)}
+                disabled={activeIdx >= slides.length - 1}
+                title="تأخير الشريحة خطوة"
+                className="px-2 py-2 rounded-xl bg-[#111a2e] border border-[#1e2d4a] text-sky-300 text-xs font-black disabled:opacity-35"
+              >
+                نقل ←
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Full Cloud Slide Editor */}

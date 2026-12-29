@@ -126,6 +126,7 @@ export default function LessonResultsPage() {
   const [manualTotal, setManualTotal] = useState("10");
   const [addingManual, setAddingManual] = useState(false);
   const [resultSearch, setResultSearch] = useState("");
+  const [tierFilter, setTierFilter] = useState<"all" | "top" | "mid" | "low">("all");
 
   async function loadResults(isRefresh = false) {
     if (isRefresh) setRefreshing(true);
@@ -188,10 +189,41 @@ export default function LessonResultsPage() {
   });
 
   const topStudents = sortedAttempts.slice(0, 8);
+  const topTierCount = sortedAttempts.filter((st) => (st.total > 0 ? (st.score / st.total) * 100 : 0) >= 85).length;
+  const midTierCount = sortedAttempts.filter((st) => {
+    const p = st.total > 0 ? (st.score / st.total) * 100 : 0;
+    return p >= 60 && p < 85;
+  }).length;
+  const lowTierCount = sortedAttempts.filter((st) => (st.total > 0 ? (st.score / st.total) * 100 : 0) < 60).length;
+
   const filteredAttempts = sortedAttempts.filter((st) => {
     const q = resultSearch.trim().toLowerCase();
-    return !q || st.student_name.toLowerCase().includes(q);
+    if (q && !st.student_name.toLowerCase().includes(q)) return false;
+    const p = st.total > 0 ? (st.score / st.total) * 100 : 0;
+    if (tierFilter === "top") return p >= 85;
+    if (tierFilter === "mid") return p >= 60 && p < 85;
+    if (tierFilter === "low") return p < 60;
+    return true;
   });
+
+  function copyClassSummaryReport() {
+    if (sortedAttempts.length === 0) return;
+    const medals = ["🥇", "🥈", "🥉"];
+    const lines = [
+      `🏆 ملخص نتائج درس: ${lesson?.title || ""}`,
+      `👥 عدد المشاركين: ${sortedAttempts.length} | 📊 المتوسط: ${avgPct}% | ⭐ الدرجة النهائية: ${fullMarkCount}`,
+      "",
+      "أوائل الدرس:",
+      ...sortedAttempts.slice(0, 5).map((st, i) => {
+        const pct = st.total > 0 ? Math.round((st.score / st.total) * 100) : 0;
+        return `${medals[i] || `${i + 1}.`} ${st.student_name} — ${st.score}/${st.total} (${pct}%)`;
+      }),
+      "",
+      `إعداد: ${teacherSignature}`,
+    ];
+    navigator.clipboard?.writeText(lines.join("\n"));
+    setToast("تم نسخ تقرير الأوائل والإحصائيات للحافظة!");
+  }
 
   function exportResultsCSV() {
     if (sortedAttempts.length === 0) return;
@@ -442,8 +474,10 @@ export default function LessonResultsPage() {
   }
 
   async function handleDeleteAttempt(id: string) {
+    if (typeof window !== "undefined" && !window.confirm("متأكد من حذف درجة الطالب ده؟")) return;
     await supabase.from("quiz_attempts").delete().eq("id", id);
     setAttempts((prev) => prev.filter((a) => a.id !== id));
+    setToast("تم حذف المحاولة من الكشف.");
   }
 
   if (loading) {
@@ -513,6 +547,55 @@ export default function LessonResultsPage() {
             <div className="text-[11px] text-slate-400 font-bold">درجة نهائية</div>
           </div>
         </div>
+
+        {/* Pack AB (v95): Interactive Class Tier Distribution Bar */}
+        {totalStudents > 0 && (
+          <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col gap-2">
+            <div className="flex h-2.5 w-full rounded-full overflow-hidden bg-[#0b1120]">
+              {topTierCount > 0 && (
+                <div
+                  style={{ width: `${(topTierCount / totalStudents) * 100}%` }}
+                  className="bg-emerald-500"
+                />
+              )}
+              {midTierCount > 0 && (
+                <div
+                  style={{ width: `${(midTierCount / totalStudents) * 100}%` }}
+                  className="bg-amber-400"
+                />
+              )}
+              {lowTierCount > 0 && (
+                <div
+                  style={{ width: `${(lowTierCount / totalStudents) * 100}%` }}
+                  className="bg-rose-500"
+                />
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+              {(
+                [
+                  ["all", `الكل (${totalStudents})`, "bg-sky-500/20 text-sky-200 border-sky-400/50"],
+                  ["top", `متفوقون ≥85% (${topTierCount})`, "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"],
+                  ["mid", `جيد 60-84% (${midTierCount})`, "bg-amber-500/20 text-amber-200 border-amber-400/50"],
+                  ["low", `مراجعة <60% (${lowTierCount})`, "bg-rose-500/20 text-rose-200 border-rose-400/50"],
+                ] as const
+              ).map(([key, label, activeCls]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTierFilter(key)}
+                  className={`px-2.5 py-1 rounded-xl border ${
+                    tierFilter === key
+                      ? activeCls
+                      : "bg-[#0b1120] text-slate-400 border-[#1e2d4a]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Honor Roll PNG Generator Card */}
         <section className="bg-[#111a2e] border border-amber-500/30 rounded-3xl p-4 flex flex-col gap-3">
@@ -626,13 +709,22 @@ export default function LessonResultsPage() {
               سجل درجات الطلاب ({filteredAttempts.length} / {sortedAttempts.length})
             </h3>
             {sortedAttempts.length > 0 && (
-              <button
-                type="button"
-                onClick={exportResultsCSV}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center gap-1"
-              >
-                📊 تصدير Excel CSV
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={copyClassSummaryReport}
+                  className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 font-black text-xs"
+                >
+                  📋 نسخ التقرير
+                </button>
+                <button
+                  type="button"
+                  onClick={exportResultsCSV}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center gap-1"
+                >
+                  📊 تصدير Excel CSV
+                </button>
+              </div>
             )}
           </div>
           {sortedAttempts.length > 0 && (
