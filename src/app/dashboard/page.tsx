@@ -67,6 +67,8 @@ export default function DashboardPage() {
   const [seriesParts, setSeriesParts] = useState(3);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesMsg, setSeriesMsg] = useState<string | null>(null);
+  // Day 58: Group lessons by subject series toggle
+  const [groupBySubject, setGroupBySubject] = useState(false);
 
   async function loadData() {
     const {
@@ -695,6 +697,17 @@ export default function DashboardPage() {
               <BookOpen className="w-4 h-4 text-sky-400" /> مكتبة دروسك (
               {filteredLessons.length} / {lessons.length})
             </h3>
+            <button
+              type="button"
+              onClick={() => setGroupBySubject((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border shrink-0 ${
+                groupBySubject
+                  ? "bg-amber-500 text-slate-950 border-amber-400"
+                  : "bg-[#111a2e] text-slate-300 border-[#2a3f66]"
+              }`}
+            >
+              {groupBySubject ? "📂 مجمّع بالمواد" : "🗂️ تجميع بالمواد"}
+            </button>
             <div className="relative flex-1 min-w-[180px] max-w-xs">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
               <input
@@ -728,6 +741,52 @@ export default function DashboardPage() {
           {lessons.length === 0 ? (
             <div className="bg-[#111a2e] border border-dashed border-[#2a3f66] rounded-3xl p-8 text-center text-slate-400 text-sm">
               لا توجد دروس بعد—اكتب عنوان أول درس فوق واضغط «إنشاء الدرس» للبدء!
+            </div>
+          ) : groupBySubject ? (
+            <div className="flex flex-col gap-4">
+              {Array.from(
+                new Set(filteredLessons.map((l) => (l.subject || "عام").trim()))
+              ).map((subName) => {
+                const subItems = filteredLessons.filter(
+                  (l) => (l.subject || "عام").trim() === subName
+                );
+                return (
+                  <div
+                    key={subName}
+                    className="bg-[#111a2e]/70 border border-[#1e2d4a] rounded-3xl p-4 flex flex-col gap-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-black text-amber-400">
+                        📚 {subName}
+                      </span>
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30">
+                        {subItems.length} درس
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {subItems.map((ls) => (
+                        <Link
+                          key={ls.id}
+                          href={`/studio/${ls.id}`}
+                          className="rounded-2xl bg-[#0b1120] border border-[#2a3f66] hover:border-amber-400 p-3 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">
+                              {ls.title}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {ls.grade}
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-xl bg-sky-500 text-slate-950 font-black text-[11px] shrink-0">
+                            فتح
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

@@ -133,7 +133,7 @@ export default function FactoryPage() {
       const backupPayload = {
         app: "OstazMotion PRO",
         exportedAt: new Date().toISOString(),
-        milestone: "Day 40 (500-Day Roadmap)",
+        milestone: "Day 60 — Golden WOW Core v2.0",
         lessons: lessons || [],
         slides: slidesRes.data || [],
         quiz_attempts: attemptsRes.data || [],
@@ -187,7 +187,7 @@ export default function FactoryPage() {
                 مركز المصنع والنسخ الاحتياطي
               </h1>
               <p className="text-[11px] text-slate-400">
-                أستاذ موشن PRO • المرحلة 40 / 500
+                أستاذ موشن PRO v2.0 • النسخة الذهبية (يوم 60)
               </p>
             </div>
           </div>

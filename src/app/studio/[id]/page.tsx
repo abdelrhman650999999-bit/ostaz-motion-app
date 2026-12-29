@@ -965,6 +965,55 @@ export default function StudioPage() {
     setTimeout(() => setStatusMsg(null), 2400);
   }
 
+  // Day 56: 1-Tap Production Pacing Presets (Reels / Calm Study / Exam Night)
+  function applyPacingPreset(preset: "reels" | "study" | "exam") {
+    if (preset === "reels") {
+      setAspect("9:16");
+      setTransitionMode("wipe");
+      patchLessonSettings({ aspect: "9:16", transition_mode: "wipe" });
+      setSlides((prev) => prev.map((s) => ({ ...s, duration: 3 })));
+      setHighlightSweep(true);
+      setKenBurns(true);
+      setShowProgressBar(true);
+      setHasUnsavedChanges(true);
+      setStatusMsg({ text: "⚡ تم تطبيق وضع «ريلز سريع» (9:16 • 3ث/شريحة)!" });
+    } else if (preset === "study") {
+      setAspect("16:9");
+      setTransitionMode("zoom");
+      patchLessonSettings({ aspect: "16:9", transition_mode: "zoom" });
+      setSlides((prev) => prev.map((s) => ({ ...s, duration: 7 })));
+      setHighlightSweep(true);
+      setKenBurns(true);
+      setShowProgressBar(true);
+      setHasUnsavedChanges(true);
+      setStatusMsg({ text: "🎓 تم تطبيق وضع «شرح هادي» (16:9 • 7ث/شريحة)!" });
+    } else {
+      setAspect("16:9");
+      setTransitionMode("flip");
+      patchLessonSettings({ aspect: "16:9", transition_mode: "flip" });
+      setSlides((prev) => prev.map((s) => ({ ...s, duration: 5 })));
+      setHighlightSweep(true);
+      setKenBurns(true);
+      setShowProgressBar(true);
+      setSfxEnabled(true);
+      setHasUnsavedChanges(true);
+      setStatusMsg({ text: "🔥 تم تطبيق وضع «مراجعة ليلة الامتحان» (16:9 • 5ث/شريحة)!" });
+    }
+    setTimeout(() => setStatusMsg(null), 2600);
+  }
+
+  // Day 57: Quick +/- 1s duration nudge on active slide
+  function nudgeActiveDuration(delta: number) {
+    setSlides((prev) =>
+      prev.map((s, i) =>
+        i === activeIdx
+          ? { ...s, duration: Math.min(30, Math.max(2, (s.duration || 5) + delta)) }
+          : s
+      )
+    );
+    setHasUnsavedChanges(true);
+  }
+
   // Days 32 & 53: Generate YouTube (1280x720) or Reels (1080x1920) Thumbnail PRO PNG
   async function handleGenerateThumbnail(
     mode: "youtube" | "reels",
@@ -2204,7 +2253,86 @@ ${seoPack.hashtags.join(" ")}`}
         </div>
 
         {/* Slide Strip */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {/* Days 56 & 57: 1-Tap Pacing Presets + Visual Lesson Timeline Strip */}
+        {slides.length > 0 && (
+          <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-black text-amber-300">🎬 إخراج سريع:</span>
+                <button
+                  type="button"
+                  onClick={() => applyPacingPreset("reels")}
+                  className="px-2.5 py-1 rounded-xl bg-pink-500/15 border border-pink-400/40 text-pink-200 text-[11px] font-black"
+                >
+                  ⚡ ريلز سريع
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPacingPreset("study")}
+                  className="px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 text-[11px] font-black"
+                >
+                  🎓 شرح هادي
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPacingPreset("exam")}
+                  className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-black"
+                >
+                  🔥 ليلة الامتحان
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-200">
+                <span>
+                  ⏱️{" "}
+                  {(() => {
+                    const tot = slides.reduce((acc, s) => acc + (s.duration || 5), 0);
+                    const mm = Math.floor(tot / 60);
+                    const ss2 = tot % 60;
+                    return `${mm}:${String(ss2).padStart(2, "0")}`;
+                  })()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => nudgeActiveDuration(-1)}
+                  className="px-2 py-0.5 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-slate-300"
+                >
+                  -1ث
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudgeActiveDuration(1)}
+                  className="px-2 py-0.5 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-amber-300"
+                >
+                  +1ث
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 w-full h-3 rounded-full overflow-hidden bg-[#0b1120] p-0.5">
+              {slides.map((s, idx) => (
+                <button
+                  key={`tl-${s.id}`}
+                  type="button"
+                  title={`شريحة ${idx + 1}: ${s.duration || 5} ثوانٍ`}
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setActiveIdx(idx);
+                    setSlideProgress(1);
+                  }}
+                  style={{ flexGrow: Math.max(2, s.duration || 5) }}
+                  className={`h-full rounded-full transition ${
+                    idx === activeIdx
+                      ? "bg-amber-400"
+                      : voiceMap[s.id]
+                      ? "bg-emerald-500/70"
+                      : "bg-sky-500/40"
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+<div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             onClick={() => {
               setIsPlaying(false);
