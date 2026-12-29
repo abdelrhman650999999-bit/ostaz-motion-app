@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { downloadStudentCertificatePNG } from "@/lib/certificateExport";
 import WhiteboardCanvas, { CanvasSlide } from "@/components/WhiteboardCanvas";
 import { formatScientificText } from "@/lib/formulaFormatter";
 import { extractDeckStyle } from "@/lib/studioThemes";
@@ -747,12 +748,31 @@ export default function StudentLessonPage() {
                     ⏱️ الزمن المستغرق: {formatMMSS(submitted.elapsedSec)}
                   </div>
                 )}
-                <button
-                  onClick={shareWhatsAppResult}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs flex items-center gap-1.5"
-                >
-                  <Share2 className="w-4 h-4" /> مشاركة النتيجة على واتساب
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadStudentCertificatePNG({
+                        studentName: studentName || "طالب متفوق",
+                        lessonTitle: lesson?.title || "الدرس",
+                        subject: lesson?.subject || "",
+                        score: submitted.score,
+                        total: submitted.total,
+                        teacherBrand: brandName || "أستاذ موشن PRO",
+                      })
+                    }
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5"
+                  >
+                    🏆 تحميل شهادة التقدير (PNG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={shareWhatsAppResult}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs flex items-center gap-1.5"
+                  >
+                    <Share2 className="w-4 h-4" /> مشاركة النتيجة على واتساب
+                  </button>
+                </div>
               </div>
             ) : !timedMode || examStarted ? (
               <form onSubmit={handleSubmitQuiz} className="flex flex-col gap-4">

@@ -31,6 +31,8 @@ export default function PrintableHandoutPage() {
   const [showAnswers, setShowAnswers] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [showQr, setShowQr] = useState(true);
+  // Day 52: Printable Exam Versions A / B / C (anti-cheating seeded shuffle)
+  const [examVersion, setExamVersion] = useState<"handout" | "A" | "B" | "C">("handout");
 
   useEffect(() => {
     async function load() {
@@ -144,6 +146,30 @@ export default function PrintableHandoutPage() {
               {showQr ? "كود QR: ظاهر" : "كود QR: مخفي"}
             </button>
 
+            <div className="flex items-center gap-1 bg-[#16233d] p-1 rounded-xl border border-[#2a3f66]">
+              {(
+                [
+                  ["handout", "ملزمة"],
+                  ["A", "نموذج A"],
+                  ["B", "نموذج B"],
+                  ["C", "نموذج C"],
+                ] as const
+              ).map(([v, lbl]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setExamVersion(v)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black ${
+                    examVersion === v
+                      ? "bg-amber-500 text-slate-950"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
             <button
               onClick={() => window.print()}
               className="px-3.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg"
@@ -163,7 +189,9 @@ export default function PrintableHandoutPage() {
             </span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-950 text-center my-2">
-            {lesson?.title}
+            {examVersion === "handout"
+              ? lesson?.title
+              : `اختبار (${lesson?.title || ""}) — نموذج ${examVersion}`}
           </h2>
           <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-slate-300 text-xs font-bold text-slate-700">
             <div>اسم الطالب: ....................................................</div>
@@ -192,7 +220,29 @@ export default function PrintableHandoutPage() {
         </div>
 
         <div className="flex flex-col gap-5">
-          {slides.map((sl, idx) => {
+          {(() => {
+            if (examVersion === "handout") return slides;
+            const seed = examVersion === "A" ? 1 : examVersion === "B" ? 7 : 13;
+            const quizzes = slides.filter((s) => s.layout === "quiz");
+            const ordered = [...quizzes].sort((a, b) => {
+              const ha = (a.order_index * 31 + seed * 17) % 97;
+              const hb = (b.order_index * 31 + seed * 17) % 97;
+              return ha - hb;
+            });
+            return ordered.map((q, qIdx) => {
+              const c = (q.content || {}) as Record<string, unknown>;
+              const origOpts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
+              const origCorrect = typeof c.quizCorrect === "number" ? c.quizCorrect : 0;
+              if (origOpts.length < 2) return q;
+              const shift = (seed + qIdx) % origOpts.length;
+              const rotated = origOpts.map((_, i) => origOpts[(i + shift) % origOpts.length]);
+              const newCorrect = (origCorrect - shift + origOpts.length) % origOpts.length;
+              return {
+                ...q,
+                content: { ...c, quizOpts: rotated, quizCorrect: newCorrect },
+              };
+            });
+          })().map((sl, idx) => {
             const c = sl.content || {};
             const bullets = Array.isArray(c.bullets) ? (c.bullets as string[]) : [];
             const leftItems = Array.isArray(c.leftItems) ? (c.leftItems as string[]) : [];
@@ -395,6 +445,38 @@ export default function PrintableHandoutPage() {
                   </div>
                 )}
 
+                {sl.layout === "table" && Array.isArray(c.tableRows) && (
+                  <div className="overflow-x-auto mt-1">
+                    <table className="w-full text-xs border-collapse border border-slate-400">
+                      <tbody>
+                        {(c.tableRows as string[][]).map((row, rIdx) => (
+                          <tr
+                            key={rIdx}
+                            className={rIdx === 0 ? "bg-slate-900 text-white font-black" : rIdx % 2 === 0 ? "bg-slate-50" : "bg-white"}
+                          >
+                            {row.map((cell, cIdx) => (
+                              <td key={cIdx} className="border border-slate-300 px-2.5 py-1.5 text-center font-bold">
+                                {formatScientificText(String(cell || ""))}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {sl.layout === "chart" && Array.isArray(c.chartData) && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-1">
+                    {(c.chartData as Array<{ label: string; value: number }>).map((pt, i) => (
+                      <div key={i} className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-center">
+                        <div className="text-base font-black text-slate-900">{pt.value}</div>
+                        <div className="text-[11px] font-bold text-slate-600">{pt.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {sl.layout === "quiz" && (
                   <div className="flex flex-col gap-2">
                     <div className="text-sm font-black text-slate-900">
@@ -437,6 +519,17 @@ export default function PrintableHandoutPage() {
             );
           })}
         </div>
+
+        {examVersion !== "handout" && showAnswers && (
+          <div className="mt-6 p-4 rounded-xl border-2 border-emerald-700 bg-emerald-50">
+            <div className="text-xs font-black text-emerald-900 mb-2">
+              ✅ نموذج الإجابة السريع للمدرس (نموذج {examVersion}):
+            </div>
+            <div className="text-xs font-bold text-emerald-950">
+              تم تظليل الإجابات الصحيحة باللون الأخضر أعلاه — أطفئ زر «إجابات» قبل طباعة نسخة الطالب.
+            </div>
+          </div>
+        )}
 
         <footer className="mt-8 pt-3 border-t-2 border-slate-900 flex items-center justify-between text-xs font-extrabold text-slate-600">
           <span>إعداد: {brandName}</span>

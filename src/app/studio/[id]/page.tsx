@@ -28,7 +28,7 @@ import {
   loadBrandProfiles,
   saveBrandProfile,
 } from "@/lib/brandProfiles";
-import { renderThumbnailPNG } from "@/lib/thumbnailExport";
+import { renderThumbnailPNG, ThumbnailStyleVariant } from "@/lib/thumbnailExport";
 import { playStampSfx, playWhooshSfx } from "@/lib/studioSfx";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import { ICON_CATALOG } from "@/lib/strokeIcons";
@@ -182,6 +182,8 @@ export default function StudioPage() {
   const [newBrandInput, setNewBrandInput] = useState("");
   // Day 32: YouTube/Reels Thumbnail Generator
   const [thumbLoading, setThumbLoading] = useState(false);
+  // Day 53: YouTube Thumbnail PRO Style Variant
+  const [thumbStyle, setThumbStyle] = useState<ThumbnailStyleVariant>("gold");
   const [thumbPreview, setThumbPreview] = useState<{ mode: "youtube" | "reels"; url: string } | null>(null);
   // Day 33: Studio Voice Enhancer (Web Audio API)
   const [enhanceVoice, setEnhanceVoice] = useState(true);
@@ -963,8 +965,13 @@ export default function StudioPage() {
     setTimeout(() => setStatusMsg(null), 2400);
   }
 
-  // Day 32: Generate YouTube (1280x720) or Reels (1080x1920) Thumbnail PNG
-  async function handleGenerateThumbnail(mode: "youtube" | "reels") {
+  // Days 32 & 53: Generate YouTube (1280x720) or Reels (1080x1920) Thumbnail PRO PNG
+  async function handleGenerateThumbnail(
+    mode: "youtube" | "reels",
+    overrideStyle?: ThumbnailStyleVariant
+  ) {
+    const activeStyle = overrideStyle || thumbStyle;
+    if (overrideStyle) setThumbStyle(overrideStyle);
     setThumbLoading(true);
     try {
       const firstImg =
@@ -979,6 +986,7 @@ export default function StudioPage() {
         fontId,
         paletteId,
         imageDataUrl: firstImg,
+        styleVariant: activeStyle,
       });
       if (url) {
         setThumbPreview({ mode, url });
@@ -1449,6 +1457,21 @@ export default function StudioPage() {
           </button>
         </div>
 
+        {/* Day 54: 1-Tap WhatsApp Lesson Invite for Students */}
+        {shareCode && (
+          <button
+            type="button"
+            onClick={() => {
+              const link = `${window.location.origin}/s/${shareCode}`;
+              const txt = `📚 درس جديد جاهز للمذاكرة والامتحان!\n\nالعنوان: ${lessonTitle}\nالمادة: ${subject}${grade ? ` • ${grade}` : ""}\n\n🎬 شاهد الشرح التفاعلي وحل الامتحان واحصل على شهادة التقدير فوراً من هنا:\n${link}\n\n— ${teacherBrand || "أستاذ موشن PRO"}`;
+              window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
+            }}
+            className="w-full py-2 px-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5"
+          >
+            📲 إرسال رابط الدرس والامتحان للطلاب على واتساب
+          </button>
+        )}
+
         {thumbPreview && (
           <div className="bg-[#111a2e] border border-amber-500/50 rounded-3xl p-4 flex flex-col items-center gap-3">
             <div className="w-full flex items-center justify-between text-xs">
@@ -1458,6 +1481,28 @@ export default function StudioPage() {
               <button type="button" onClick={() => setThumbPreview(null)} className="text-slate-400">
                 <X className="w-4 h-4" />
               </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {(
+                [
+                  ["gold", "👑 كلاسيكي ذهبي"],
+                  ["viral", "🔥 فيرال أحمر"],
+                  ["science", "🧪 علمي أزرق"],
+                ] as const
+              ).map(([sv, slbl]) => (
+                <button
+                  key={sv}
+                  type="button"
+                  onClick={() => handleGenerateThumbnail(thumbPreview.mode, sv)}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-black border ${
+                    thumbStyle === sv
+                      ? "bg-amber-500 text-slate-950 border-amber-400"
+                      : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                  }`}
+                >
+                  {slbl}
+                </button>
+              ))}
             </div>
             <img
               src={thumbPreview.url}

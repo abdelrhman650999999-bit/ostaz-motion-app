@@ -1,10 +1,12 @@
-// Day 32: High-Impact YouTube (1280x720) & Reels/Shorts (1080x1920) Thumbnail PNG Generator
+// Days 32 & 53: High-Impact YouTube (1280x720) & Reels/Shorts (1080x1920) Thumbnail PRO Generator
 
 import {
   getPaletteOption,
   resolveRuntimeCanvasFont,
 } from "@/lib/studioThemes";
 import { formatScientificText } from "@/lib/formulaFormatter";
+
+export type ThumbnailStyleVariant = "gold" | "viral" | "science";
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -64,6 +66,7 @@ export async function renderThumbnailPNG(params: {
   paletteId?: string;
   imageDataUrl?: string;
   badgeText?: string;
+  styleVariant?: ThumbnailStyleVariant;
 }): Promise<string> {
   const {
     mode,
@@ -75,6 +78,7 @@ export async function renderThumbnailPNG(params: {
     paletteId,
     imageDataUrl,
     badgeText = "شرح مبسّط للامتحان",
+    styleVariant = "gold",
   } = params;
 
   const isReels = mode === "reels";
@@ -89,16 +93,66 @@ export async function renderThumbnailPNG(params: {
 
   const fontFamily = resolveRuntimeCanvasFont(fontId);
   const pal = getPaletteOption(paletteId);
-  const accent = paletteId && paletteId !== "auto" ? pal.accent : "#f59e0b";
-  const accent2 = paletteId && paletteId !== "auto" ? pal.accent2 : "#38bdf8";
 
-  // Dramatic dark gradient background
+  let bg0 = "#0b1120";
+  let bg1 = "#111e38";
+  let bg2 = "#020617";
+  let accent = paletteId && paletteId !== "auto" ? pal.accent : "#f59e0b";
+  let accent2 = paletteId && paletteId !== "auto" ? pal.accent2 : "#38bdf8";
+
+  if (styleVariant === "viral") {
+    bg0 = "#1a0409";
+    bg1 = "#450a0a";
+    bg2 = "#090205";
+    accent = "#facc15";
+    accent2 = "#fb7185";
+  } else if (styleVariant === "science") {
+    bg0 = "#041824";
+    bg1 = "#082f49";
+    bg2 = "#020617";
+    accent = "#38bdf8";
+    accent2 = "#34d399";
+  }
+
+  // Dramatic gradient background
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#0b1120");
-  bg.addColorStop(0.55, "#111e38");
-  bg.addColorStop(1, "#020617");
+  bg.addColorStop(0, bg0);
+  bg.addColorStop(0.55, bg1);
+  bg.addColorStop(1, bg2);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
+
+  // Subtle scientific grid for "science" variant
+  if (styleVariant === "science") {
+    ctx.strokeStyle = "rgba(56,189,248,0.09)";
+    ctx.lineWidth = 2;
+    for (let x = 0; x < W; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y < H; y += 64) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+  }
+
+  // Dramatic diagonal speed slash for "viral" variant
+  if (styleVariant === "viral") {
+    ctx.save();
+    ctx.fillStyle = "rgba(239,68,68,0.18)";
+    ctx.beginPath();
+    ctx.moveTo(W * 0.55, 0);
+    ctx.lineTo(W * 0.78, 0);
+    ctx.lineTo(W * 0.42, H);
+    ctx.lineTo(W * 0.18, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Accent radial glow
   const glow = ctx.createRadialGradient(
@@ -107,16 +161,16 @@ export async function renderThumbnailPNG(params: {
     40,
     isReels ? W * 0.5 : W * 0.25,
     isReels ? H * 0.28 : H * 0.5,
-    isReels ? 560 : 480
+    isReels ? 560 : 500
   );
   glow.addColorStop(0, `${accent}55`);
   glow.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle corner frame
-  ctx.strokeStyle = `${accent}AA`;
-  ctx.lineWidth = isReels ? 10 : 8;
+  // Outer Frame
+  ctx.strokeStyle = `${accent}CC`;
+  ctx.lineWidth = isReels ? 12 : 9;
   roundRect(ctx, 20, 20, W - 40, H - 40, 28);
   ctx.stroke();
 
@@ -164,11 +218,11 @@ export async function renderThumbnailPNG(params: {
 
   // Top Badge Pill
   const badgeX = isReels ? W / 2 : W - 70;
-  const badgeY = isReels ? 160 : 120;
+  const badgeY = isReels ? 160 : 112;
   ctx.font = `900 ${isReels ? 36 : 28}px ${fontFamily}`;
   const bW = Math.min(W - 140, ctx.measureText(badgeText).width + 64);
   const bH = isReels ? 76 : 62;
-  ctx.fillStyle = accent;
+  ctx.fillStyle = styleVariant === "viral" ? "#ef4444" : accent;
   roundRect(
     ctx,
     isReels ? badgeX - bW / 2 : badgeX - bW,
@@ -178,7 +232,7 @@ export async function renderThumbnailPNG(params: {
     34
   );
   ctx.fill();
-  ctx.fillStyle = "#0b1120";
+  ctx.fillStyle = styleVariant === "viral" ? "#ffffff" : "#0b1120";
   ctx.textAlign = "center";
   ctx.fillText(
     badgeText,
@@ -186,12 +240,12 @@ export async function renderThumbnailPNG(params: {
     badgeY + (isReels ? 50 : 41)
   );
 
-  // Huge Title Typography
+  // Huge Outlined Title Typography (YouTube PRO look)
   const titleMaxW = isReels ? W - 130 : img ? W - 590 : W - 160;
-  const titleFontSize = isReels ? 92 : 76;
+  const titleFontSize = isReels ? 96 : 80;
   ctx.font = `900 ${titleFontSize}px ${fontFamily}`;
   const lines = wrapLines(ctx, formatScientificText(title || "درس مميز"), titleMaxW).slice(0, 3);
-  const lineH = isReels ? 116 : 94;
+  const lineH = isReels ? 120 : 98;
   const titleStartY = isReels
     ? (img ? 930 : 760)
     : H / 2 - ((lines.length - 1) * lineH) / 2 + 20;
@@ -201,9 +255,13 @@ export async function renderThumbnailPNG(params: {
 
   lines.forEach((ln, idx) => {
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.65)";
-    ctx.shadowBlur = 22;
+    ctx.shadowColor = "rgba(0,0,0,0.8)";
+    ctx.shadowBlur = 24;
     ctx.shadowOffsetY = 8;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = isReels ? 12 : 10;
+    ctx.strokeStyle = "#020617";
+    ctx.strokeText(ln, tx, titleStartY + idx * lineH, titleMaxW);
     ctx.fillStyle = idx === 0 ? "#ffffff" : accent;
     ctx.fillText(ln, tx, titleStartY + idx * lineH, titleMaxW);
     ctx.restore();
@@ -224,7 +282,7 @@ export async function renderThumbnailPNG(params: {
 
   // Brand Footer Strip
   const footerY = H - (isReels ? 150 : 74);
-  ctx.fillStyle = "rgba(255,255,255,0.12)";
+  ctx.fillStyle = "rgba(255,255,255,0.14)";
   roundRect(ctx, isReels ? W / 2 - 250 : W - 430, footerY - 46, isReels ? 500 : 360, 66, 20);
   ctx.fill();
   ctx.fillStyle = "#ffffff";

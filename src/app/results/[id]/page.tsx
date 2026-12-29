@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { downloadStudentCertificatePNG } from "@/lib/certificateExport";
 import {
   ArrowRight,
   Trophy,
@@ -618,6 +619,22 @@ export default function LessonResultsPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadStudentCertificatePNG({
+                            studentName: st.student_name,
+                            lessonTitle: lesson?.title || "الدرس",
+                            subject: lesson?.subject || "",
+                            score: st.score,
+                            total: st.total,
+                            teacherBrand: teacherSignature || "أستاذ موشن PRO",
+                          })
+                        }
+                        className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-extrabold text-[11px]"
+                      >
+                        🏅 شهادة PNG
+                      </button>
                       <button
                         onClick={() => shareParentWhatsApp(st)}
                         className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-extrabold text-[11px]"
