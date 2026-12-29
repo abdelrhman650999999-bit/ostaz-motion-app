@@ -58,7 +58,7 @@ function makeCircle(cx: number, cy: number, r: number, steps = 16): StrokePath {
   });
 }
 
-const ICON_STROKES: Record<string, StrokePath[]> = {
+export const ICON_STROKES: Record<string, StrokePath[]> = {
   globe: [
     makeCircle(50, 50, 36, 16),
     [{ x: 14, y: 50 }, { x: 86, y: 50 }],
