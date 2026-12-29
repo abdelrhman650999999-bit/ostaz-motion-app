@@ -20,6 +20,8 @@ import {
   Copy,
   Search,
   Users,
+  ShieldCheck,
+  Layers,
 } from "lucide-react";
 
 interface Profile {
@@ -59,6 +61,12 @@ export default function DashboardPage() {
   const [subjectFilter, setSubjectFilter] = useState("الكل");
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [tplLoadingId, setTplLoadingId] = useState<string | null>(null);
+  // Day 36: Long-Text-to-Series Splitter
+  const [seriesOpen, setSeriesOpen] = useState(false);
+  const [seriesText, setSeriesText] = useState("");
+  const [seriesParts, setSeriesParts] = useState(3);
+  const [seriesLoading, setSeriesLoading] = useState(false);
+  const [seriesMsg, setSeriesMsg] = useState<string | null>(null);
 
   async function loadData() {
     const {
@@ -213,6 +221,106 @@ export default function DashboardPage() {
       );
     } finally {
       setCreating(false);
+    }
+  }
+
+  // Day 36: Split long unit/chapter text into connected lessons
+  async function handleSplitSeries() {
+    const uid = profile?.id || userId;
+    if (!uid) return;
+    if (seriesText.trim().length < 15) {
+      setSeriesMsg("الصق نص الوحدة أو الفصل (15 حرف على الأقل).");
+      return;
+    }
+    setSeriesLoading(true);
+    setSeriesMsg("جاري تقطيع الوحدة بالذكاء الاصطناعي...");
+    try {
+      const res = await fetch("/api/ai/series", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceText: seriesText,
+          subject: newSubject,
+          grade: newGrade,
+          partsCount: seriesParts,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.parts) || data.parts.length === 0) {
+        throw new Error(data.error || "تعذر تقطيع الوحدة.");
+      }
+
+      for (const part of data.parts) {
+        const shareCode = Math.random().toString(36).slice(2, 8).toUpperCase();
+        const { data: created, error } = await supabase
+          .from("lessons")
+          .insert({
+            user_id: uid,
+            title: String(part.title || "درس جديد").slice(0, 120),
+            subject: newSubject,
+            grade: newGrade,
+            surface: "whiteboard",
+            share_code: shareCode,
+          })
+          .select()
+          .single();
+        if (error || !created) continue;
+
+        const bullets = Array.isArray(part.bullets)
+          ? part.bullets.map((b: unknown) => String(b)).slice(0, 4)
+          : ["ملخص الدرس"];
+        const quizOpts = Array.isArray(part.quizOpts)
+          ? part.quizOpts.map((o: unknown) => String(o)).slice(0, 3)
+          : ["اختيار 1", "اختيار 2", "اختيار 3"];
+
+        await supabase.from("slides").insert([
+          {
+            lesson_id: created.id,
+            order_index: 0,
+            layout: "cover",
+            duration: 5,
+            title: String(part.title || "غلاف الدرس"),
+            subtitle: String(part.subtitle || `${newSubject} • ${newGrade}`),
+            icon: "crown",
+            speaker_notes: String(part.hook || `أهلاً بكم في ${part.title}!`),
+            content: {},
+          },
+          {
+            lesson_id: created.id,
+            order_index: 1,
+            layout: "bullets",
+            duration: 7,
+            title: "أهم أفكار الجزء",
+            subtitle: "نقاط مركزة للامتحان",
+            icon: "bulb",
+            speaker_notes: bullets.join("، "),
+            content: { bullets },
+          },
+          {
+            lesson_id: created.id,
+            order_index: 2,
+            layout: "quiz",
+            duration: 6,
+            title: "سؤال فهم سريع",
+            subtitle: "اختبر نفسك",
+            icon: "target",
+            speaker_notes: String(part.quizQ || "فكر في الإجابة الصحيحة!"),
+            content: {
+              quizQ: String(part.quizQ || "ما الفكرة الأساسية للدرس؟"),
+              quizOpts,
+              quizCorrect: Number(part.quizCorrect) || 0,
+            },
+          },
+        ]);
+      }
+
+      setSeriesMsg(`تم إنشاء سلسلة من ${data.parts.length} دروس مترابطة وحفظها في مكتبتك!`);
+      setSeriesText("");
+      await loadData();
+    } catch (err: unknown) {
+      setSeriesMsg(err instanceof Error ? err.message : "حدث خطأ أثناء إنشاء السلسلة.");
+    } finally {
+      setSeriesLoading(false);
     }
   }
 
@@ -378,6 +486,14 @@ export default function DashboardPage() {
               <Users className="w-3.5 h-3.5" />
               <span>كشف الفصل</span>
             </Link>
+            <Link
+              href="/factory"
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs font-black flex items-center gap-1"
+              title="مركز المصنع والنسخ الاحتياطي"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>المصنع</span>
+            </Link>
             <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-extrabold flex items-center gap-1">
               <Crown className="w-3.5 h-3.5" />
               {profile?.plan === "pro"
@@ -449,6 +565,71 @@ export default function DashboardPage() {
             إنشاء الدرس وفتح الاستوديو
           </button>
         </form>
+
+        {/* Day 36: Long-Text-to-Series Splitter */}
+        <section className="bg-[#111a2e] border border-purple-500/35 rounded-3xl p-4 flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => setSeriesOpen((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-right"
+          >
+            <span className="text-sm font-black text-purple-300 flex items-center gap-1.5">
+              <Layers className="w-4 h-4" />
+              تقطيع وحدة أو فصل طويل إلى سلسلة دروس (AI)
+            </span>
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-purple-500/15 text-purple-200 border border-purple-400/30">
+              {seriesOpen ? "إخفاء" : "فتح"}
+            </span>
+          </button>
+          {seriesOpen && (
+            <div className="flex flex-col gap-2.5 pt-1">
+              <textarea
+                rows={4}
+                value={seriesText}
+                onChange={(e) => setSeriesText(e.target.value)}
+                placeholder="الصق هنا نص الفصل أو الوحدة أو عناوين الدروس، وسيقسمه الذكاء الاصطناعي إلى سلسلة حلقات مترابطة في مكتبتك..."
+                className="w-full rounded-2xl bg-[#0b1120] border border-[#2a3f66] p-3 text-xs text-white focus:outline-none focus:border-purple-400"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-400">عدد الأجزاء:</span>
+                  {[3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setSeriesParts(n)}
+                      className={`px-3 py-1 rounded-xl text-xs font-black border ${
+                        seriesParts === n
+                          ? "bg-purple-500 text-white border-purple-400"
+                          : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                      }`}
+                    >
+                      {n} دروس
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSplitSeries}
+                  disabled={seriesLoading}
+                  className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-black text-xs flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {seriesLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  إنشاء السلسلة الآن
+                </button>
+              </div>
+              {seriesMsg && (
+                <div className="text-xs font-bold text-purple-200 bg-purple-500/10 border border-purple-400/30 rounded-xl px-3 py-2">
+                  {seriesMsg}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
 
         {/* Day 15: 6 Pro Subject Templates (1-Tap Instant Lesson) */}
         <section className="flex flex-col gap-2.5">
