@@ -1034,6 +1034,74 @@ export default function StudioPage() {
   }
 
   // Day 57: Quick +/- 1s duration nudge on active slide
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveCurrentSlide();
+        return;
+      }
+      if (e.key === "Escape" && exportDrawerOpen) {
+        setExportDrawerOpen(false);
+        return;
+      }
+      if (isTyping || exporting) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        setIsPlaying((v) => !v);
+      } else if (e.key === "ArrowLeft") {
+        setIsPlaying(false);
+        setActiveIdx((i) => Math.min(slides.length - 1, i + 1));
+        setSlideProgress(1);
+      } else if (e.key === "ArrowRight") {
+        setIsPlaying(false);
+        setActiveIdx((i) => Math.max(0, i - 1));
+        setSlideProgress(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exportDrawerOpen, exporting, slides.length]);
+
+  function buildFullScriptText() {
+    const header = `# ${lessonTitle || "درس شرح"}
+المادة: ${subject}${grade ? ` • الصف: ${grade}` : ""}
+— ${teacherBrand || "أستاذ موشن PRO"}
+`;
+    const body = slides
+      .map(
+        (sl, idx) =>
+          `
+## شريحة ${idx + 1}: ${sl.title} (${sl.duration || 6}ث)
+${
+            sl.speaker_notes?.trim() || sl.subtitle || "—"
+          }`
+      )
+      .join("\n");
+    return `${header}${body}
+`;
+  }
+
+  function handleCopyFullScript() {
+    const text = buildFullScriptText();
+    navigator.clipboard?.writeText(text);
+    setStatusMsg({ text: "تم نسخ سكريبت الدرس بالكامل للحافظة!" });
+  }
+
+  function handleDownloadLessonScriptMd() {
+    const text = buildFullScriptText();
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(lessonTitle || "lesson").replace(/[^\w\u0600-\u06FF-]+/g, "_")}_script.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatusMsg({ text: "تم تنزيل سكريبت الدرس الكامل (.md) بنجاح!" });
+  }
+
   async function handleStudioAiRewrite(
     instruction: "shorten" | "expand" | "compare" | "table" | "quiz"
   ) {
@@ -1588,6 +1656,22 @@ export default function StudioPage() {
                   >
                     <ImageDown className="w-3.5 h-3.5 shrink-0" />
                     <span>صورة الشريحة PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleCopyFullScript(); }}
+                    className="py-2.5 px-3 rounded-2xl bg-[#111a2e] border border-[#2a3f66] text-amber-200 font-black text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span>نسخ سكريبت الدرس</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setExportDrawerOpen(false); handleDownloadLessonScriptMd(); }}
+                    className="py-2.5 px-3 rounded-2xl bg-[#111a2e] border border-[#2a3f66] text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>تنزيل سكريبت (.md)</span>
                   </button>
                 </div>
               </div>
