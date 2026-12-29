@@ -388,8 +388,9 @@ export default function PdfToPptxPage() {
         }
 
         const uploadUrl = String(initData.uploadUrl);
-        // 2MB exact multiple of 256KB (required by Google Resumable Upload & safely under Vercel's 4.5MB limit)
-        const CHUNK_SIZE = 2 * 1024 * 1024;
+        // Direct Browser -> Google Resumable Upload using Google's exact 8MB (8,388,608 byte) chunk granularity (bypasses Vercel 4.5MB limit!)
+        const gran = Number(initData.chunkGranularity) || 8388608;
+        const CHUNK_SIZE = gran >= 8388608 ? gran : 8388608;
         let offset = 0;
 
         while (offset < pdfFile.size) {
@@ -398,27 +399,41 @@ export default function PdfToPptxPage() {
           const pct = Math.min(99, Math.round((end / pdfFile.size) * 100));
           setUploadProgress(pct);
           setUploadPhase(
-            `جاري رفع الملف (${pct}% — ${(end / (1024 * 1024)).toFixed(1)} / ${(pdfFile.size / (1024 * 1024)).toFixed(1)} MB)...`
+            `جاري الرفع المباشر السريع (${pct}% — ${(end / (1024 * 1024)).toFixed(1)} / ${(pdfFile.size / (1024 * 1024)).toFixed(1)} MB)...`
           );
 
-          const chunkBuf = await pdfFile.slice(offset, end).arrayBuffer();
-          const chunkRes = await fetch("/api/ai/pdf-to-pptx", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/octet-stream",
-              "x-upload-url": uploadUrl,
-              "x-upload-offset": String(offset),
-              "x-is-final": isFinal ? "1" : "0",
-            },
-            body: chunkBuf,
-          });
-          const chunkJson = await chunkRes.json().catch(() => ({}));
-          if (!chunkRes.ok) {
-            throw new Error(chunkJson?.error || "انقطع الرفع أثناء إرسال جزء من الملف.");
+          const chunkBlob = pdfFile.slice(offset, end);
+          let chunkRes: Response;
+          try {
+            chunkRes = await fetch(uploadUrl, {
+              method: "PUT",
+              headers: {
+                "X-Goog-Upload-Offset": String(offset),
+                "X-Goog-Upload-Command": isFinal ? "upload, finalize" : "upload",
+              },
+              body: chunkBlob,
+            });
+          } catch {
+            throw new Error(
+              "المتصفح منع الرفع المباشر (لو Brave Shields شغال أوقفه للموقع ده وجرّب تاني)."
+            );
           }
+
+          if (!chunkRes.ok) {
+            const errTxt = await chunkRes.text().catch(() => "");
+            throw new Error(
+              `فشل رفع جزء من الملف (${chunkRes.status}): ${errTxt.slice(0, 160)}`
+            );
+          }
+
           if (isFinal) {
-            fileUri = String(chunkJson?.fileUri || "");
-            geminiFileName = String(chunkJson?.geminiFileName || "");
+            const finJson = await chunkRes.json().catch(() => ({}));
+            const fileObj = finJson?.file || finJson;
+            fileUri = String(fileObj?.uri || "");
+            geminiFileName = String(fileObj?.name || "");
+            if (!fileUri) {
+              throw new Error("اكتمل الرفع لكن لم يتم استلام رابط الملف من Gemini.");
+            }
           }
           offset = end;
         }
@@ -817,7 +832,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v4.5
+                  v5.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

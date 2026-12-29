@@ -201,7 +201,10 @@ export async function POST(req: Request) {
         );
       }
 
-      return NextResponse.json({ uploadUrl });
+      const chunkGranularity = Number(
+        startRes.headers.get("x-goog-upload-chunk-granularity") || 8388608
+      );
+      return NextResponse.json({ uploadUrl, chunkGranularity });
     }
 
     // ─── Mode 2: Per-Slide AI Magic Rewrite / Transform ───
