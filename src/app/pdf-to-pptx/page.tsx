@@ -34,6 +34,8 @@ import {
   HelpCircle,
   Maximize2,
   RotateCcw,
+  Shuffle,
+  FileDown,
 } from "lucide-react";
 
 const DECK_THEMES = [
@@ -557,6 +559,50 @@ export default function PdfToPptxPage() {
     }
   }
 
+  function handleShuffleStyle() {
+    const nextThemeIdx = (DECK_THEMES.findIndex((t) => t.id === themeId) + 1) % DECK_THEMES.length;
+    const nextFontIdx = (STUDIO_FONTS.findIndex((f) => f.id === fontId) + 1) % STUDIO_FONTS.length;
+    setThemeId(DECK_THEMES[nextThemeIdx].id);
+    setFontId(STUDIO_FONTS[nextFontIdx].id);
+    setOkMsg(`تم تطبيق ثيم «${DECK_THEMES[nextThemeIdx].label}» بخط «${STUDIO_FONTS[nextFontIdx].label}»!`);
+  }
+
+  function handleDownloadScriptMd() {
+    if (slides.length === 0) return;
+    const lines: string[] = [
+      `# ${deckTitle || "عرض باوربوينت"}`,
+      "",
+      deckSummary ? `> ${deckSummary}` : "",
+      `- **المادة:** ${subject || "عام"}${grade ? ` • **الصف:** ${grade}` : ""}`,
+      `- **عدد الشرائح:** ${slides.length}`,
+      `- **الهوية:** ${brandName}`,
+      "",
+    ];
+    slides.forEach((sl, idx) => {
+      const sc = (sl.content && typeof sl.content === "object" ? sl.content : {}) as Record<string, unknown>;
+      lines.push(`## شريحة ${idx + 1}: ${sl.title} (${LAYOUT_NAMES[sl.layout] || sl.layout})`);
+      if (sl.subtitle) lines.push(`*${sl.subtitle}*`);
+      if (Array.isArray(sc.bullets)) {
+        (sc.bullets as string[]).forEach((b) => lines.push(`- ${b}`));
+      }
+      if (sc.rule) lines.push(`**القاعدة:** ${String(sc.rule)}`);
+      if (sc.example) lines.push(`**مثال:** ${String(sc.example)}`);
+      if (sc.quizQ) lines.push(`**سؤال:** ${String(sc.quizQ)}`);
+      if (sl.speaker_notes?.trim()) {
+        lines.push("", `**ملاحظات المذيع:** ${sl.speaker_notes.trim()}`);
+      }
+      lines.push("");
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(deckTitle || "presentation").replace(/[^\w\u0600-\u06FF-]+/g, "_")}_script.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setOkMsg("تم تنزيل ملخص العرض وسكريبت المدرس (.md) بنجاح!");
+  }
+
   function updateSelected(patch: Partial<DeckSlide>) {
     setSlides((prev) =>
       prev.map((s, i) => (i === selectedIdx ? { ...s, ...patch } : s))
@@ -655,7 +701,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v3.0
+                  v4.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -998,6 +1044,24 @@ export default function PdfToPptxPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleShuffleStyle}
+                    className="px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 font-black text-xs flex items-center gap-1.5"
+                    title="جرّب ثيم وخط جديد بضغطة"
+                  >
+                    <Shuffle className="w-4 h-4" />
+                    تبديل الشكل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadScriptMd}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#16233d] border border-[#2a3f66] text-slate-200 hover:border-slate-400 font-black text-xs flex items-center gap-1.5"
+                    title="تنزيل سكريبت المدرس وملخص العرض"
+                  >
+                    <FileDown className="w-4 h-4" />
+                    سكريبت (.md)
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPresenterOpen(true)}

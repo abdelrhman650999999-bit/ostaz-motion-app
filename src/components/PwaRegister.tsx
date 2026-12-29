@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Download, X } from "lucide-react";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -12,6 +13,7 @@ export default function PwaRegister() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -29,7 +31,8 @@ export default function PwaRegister() {
     return () => window.removeEventListener("beforeinstallprompt", onPrompt);
   }, []);
 
-  if (!deferredPrompt || dismissed) return null;
+  const hideInEditor = pathname?.startsWith("/studio/") || pathname?.startsWith("/pdf-to-pptx");
+  if (!deferredPrompt || dismissed || hideInEditor) return null;
 
   async function handleInstall() {
     if (!deferredPrompt) return;

@@ -1809,9 +1809,9 @@ ${seoPack.hashtags.join(" ")}`}
               onAddAnnotation={handleAddAnnotation}
             />
 
-            {/* Freehand Pen, Shapes & Callout Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2">
-              <div className="flex flex-wrap items-center gap-1.5">
+            {/* Freehand Pen, Shapes & Callout Toolbar (Single-Row Smooth Scroll) */}
+            <div className="flex items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2 overflow-x-auto flex-nowrap">
+              <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
                 <button
                   onClick={() => {
                     setIsPlaying(false);
