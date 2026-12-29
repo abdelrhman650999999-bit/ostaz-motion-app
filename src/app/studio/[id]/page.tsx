@@ -152,6 +152,9 @@ export default function StudioPage() {
   const [showStylePanel, setShowStylePanel] = useState(false);
   const [mediaLibrary, setMediaLibrary] = useState<SavedMediaAsset[]>([]);
   const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+  const [exportQuality, setExportQuality] = useState<"1080p" | "720p">("1080p");
+  const [previewingIntro, setPreviewingIntro] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [voiceMap, setVoiceMap] = useState<Record<string, string>>({});
 
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
@@ -240,6 +243,16 @@ export default function StudioPage() {
     }
     fetchLesson();
   }, [lessonId, router]);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   useEffect(() => {
     if (activeAudioElRef.current) {
@@ -353,6 +366,43 @@ export default function StudioPage() {
     setTimeout(() => setStatusMsg(null), 2500);
   }
 
+  // Day 28 Bonus: Live Preview of Animated Intro Bumper on Canvas
+  function previewIntroBumper() {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || previewingIntro || exporting) return;
+    setIsPlaying(false);
+    setDrawTool("off");
+    setPreviewingIntro(true);
+    const dur = 2400;
+    const started = performance.now();
+    const step = (now: number) => {
+      const elapsed = now - started;
+      const prog = Math.min(1, elapsed / dur);
+      renderBumperFrame({
+        ctx,
+        W: canvas.width,
+        H: canvas.height,
+        kind: "intro",
+        progress: prog,
+        brandName: teacherBrand,
+        lessonTitle,
+        subject,
+        grade,
+        shareCode,
+        fontId,
+        paletteId,
+      });
+      if (elapsed < dur) {
+        requestAnimationFrame(step);
+      } else {
+        setPreviewingIntro(false);
+        setSlideProgress((v) => (v === 1 ? 0.999 : 1));
+      }
+    };
+    requestAnimationFrame(step);
+  }
+
   // Day 6: Real 1080p Video Export with Synced Teacher Voiceover & Zero Music
   async function exportLessonVideo() {
     const canvas = canvasRef.current;
@@ -372,7 +422,9 @@ export default function StudioPage() {
       const exportAudioCtx = new Ctx();
       const audioDest = exportAudioCtx.createMediaStreamDestination();
 
-      const videoStream = canvas.captureStream(30);
+      const fps = exportQuality === "720p" ? 24 : 30;
+      const bitrate = exportQuality === "720p" ? 2_200_000 : 4_500_000;
+      const videoStream = canvas.captureStream(fps);
       const combined = new MediaStream([
         ...videoStream.getVideoTracks(),
         ...audioDest.stream.getAudioTracks(),
@@ -391,7 +443,7 @@ export default function StudioPage() {
         ) || "";
 
       const recorder = chosenMime
-        ? new MediaRecorder(combined, { mimeType: chosenMime, videoBitsPerSecond: 4_500_000 })
+        ? new MediaRecorder(combined, { mimeType: chosenMime, videoBitsPerSecond: bitrate })
         : new MediaRecorder(combined);
 
       const chunks: Blob[] = [];
@@ -551,10 +603,11 @@ export default function StudioPage() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `ostaz-motion-lesson.${isMp4 ? "mp4" : "webm"}`;
+        a.download = `ostaz-motion-${exportQuality}.${isMp4 ? "mp4" : "webm"}`;
         a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
         setStatusMsg({
-          text: `تم تصدير وتحميل فيديو الدرس بنجاح (${isMp4 ? "MP4" : "WebM"} 1080p)!`,
+          text: `تم تصدير وتحميل فيديو الدرس بنجاح (${isMp4 ? "MP4" : "WebM"} • ${exportQuality})!`,
         });
       }
     } catch (err: unknown) {
@@ -606,6 +659,7 @@ export default function StudioPage() {
     if (error) {
       setStatusMsg({ text: error.message, isError: true });
     } else {
+      setHasUnsavedChanges(false);
       setStatusMsg({ text: "تم حفظ الشريحة والرسومات على السحابة بنجاح!" });
       setTimeout(() => setStatusMsg(null), 2200);
     }
@@ -913,6 +967,7 @@ export default function StudioPage() {
     const copy = [...slides];
     copy[activeIdx] = { ...copy[activeIdx], ...patch };
     setSlides(copy);
+    setHasUnsavedChanges(true);
   }
 
   function updateContent(patch: Record<string, unknown>) {
@@ -1076,9 +1131,13 @@ export default function StudioPage() {
             <button
               onClick={saveCurrentSlide}
               disabled={saving || exporting}
-              className="px-2.5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs flex items-center gap-1 disabled:opacity-50"
+              className={`relative px-2.5 py-2 rounded-xl font-black text-xs flex items-center gap-1 disabled:opacity-50 transition ${
+                hasUnsavedChanges
+                  ? "bg-amber-400 text-slate-950 ring-2 ring-amber-300/70"
+                  : "bg-emerald-500 text-slate-950"
+              }`}
             >
-              <Save className="w-3.5 h-3.5" /> حفظ
+              <Save className="w-3.5 h-3.5" /> {hasUnsavedChanges ? "حفظ*" : "حفظ"}
             </button>
           </div>
         </div>
@@ -1665,6 +1724,36 @@ export default function StudioPage() {
                   <Clapperboard className="w-3.5 h-3.5" />
                   {enableBumpers ? "مقدمة وخاتمة الفيديو: مفعّلة ✓" : "مقدمة وخاتمة الفيديو: مغلقة"}
                 </button>
+                <button
+                  type="button"
+                  onClick={previewIntroBumper}
+                  disabled={previewingIntro || exporting}
+                  className="px-3 py-1.5 rounded-xl text-[11px] font-black border bg-sky-500/20 border-sky-400/60 text-sky-200 disabled:opacity-50"
+                >
+                  {previewingIntro ? "جاري العرض..." : "🎬 معاينة المقدمة"}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] font-bold text-slate-400 ml-1">دقة تصدير الفيديو:</span>
+                {(
+                  [
+                    ["1080p", "1080p HD (يوتيوب)"],
+                    ["720p", "720p خفيف (واتساب)"],
+                  ] as const
+                ).map(([q, lbl]) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setExportQuality(q)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border ${
+                      exportQuality === q
+                        ? "bg-amber-500 text-slate-950 border-amber-400"
+                        : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
               </div>
             </div>
           )}

@@ -19,6 +19,7 @@ import {
   Check,
   Copy,
   Search,
+  Users,
 } from "lucide-react";
 
 interface Profile {
@@ -369,6 +370,14 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              href="/roster"
+              className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-black flex items-center gap-1"
+              title="كشف الفصل وتقارير أولياء الأمور"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">كشف الفصل</span>
+            </Link>
             <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-extrabold flex items-center gap-1">
               <Crown className="w-3.5 h-3.5" />
               {profile?.plan === "pro"

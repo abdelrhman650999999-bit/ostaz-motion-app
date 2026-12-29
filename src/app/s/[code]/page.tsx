@@ -137,6 +137,7 @@ export default function StudentLessonPage() {
   const [lesson, setLesson] = useState<PublicLesson | null>(null);
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
   const [loading, setLoading] = useState(true);
+  const [offlineCached, setOfflineCached] = useState(false);
   const [viewMode, setViewMode] = useState<"lesson" | "flashcards">("lesson");
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -169,21 +170,55 @@ export default function StudentLessonPage() {
 
   useEffect(() => {
     async function load() {
-      const { data: ls } = await supabase
-        .from("lessons")
-        .select("*")
-        .eq("share_code", code)
-        .eq("is_published", true)
-        .maybeSingle();
-
-      if (ls) {
-        setLesson(ls as PublicLesson);
-        const { data: sl } = await supabase
-          .from("slides")
+      const cacheKey = `ostaz_student_cache_${code}`;
+      try {
+        const { data: ls, error } = await supabase
+          .from("lessons")
           .select("*")
-          .eq("lesson_id", ls.id)
-          .order("order_index", { ascending: true });
-        setSlides((sl as CanvasSlide[]) || []);
+          .eq("share_code", code)
+          .eq("is_published", true)
+          .maybeSingle();
+
+        if (!error && ls) {
+          setLesson(ls as PublicLesson);
+          const { data: sl } = await supabase
+            .from("slides")
+            .select("*")
+            .eq("lesson_id", ls.id)
+            .order("order_index", { ascending: true });
+          const slideList = (sl as CanvasSlide[]) || [];
+          setSlides(slideList);
+          try {
+            const lightSlides = slideList.map((s) => ({
+              ...s,
+              content: { ...(s.content || {}), audioDataUrl: undefined },
+            }));
+            window.localStorage.setItem(
+              cacheKey,
+              JSON.stringify({ lesson: ls, slides: lightSlides, cachedAt: Date.now() })
+            );
+          } catch {
+            // ignore storage quota
+          }
+          setLoading(false);
+          return;
+        }
+      } catch {
+        // Fallback to offline cache below
+      }
+
+      try {
+        const cachedRaw = window.localStorage.getItem(cacheKey);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (parsed?.lesson && Array.isArray(parsed?.slides)) {
+            setLesson(parsed.lesson as PublicLesson);
+            setSlides(parsed.slides as CanvasSlide[]);
+            setOfflineCached(true);
+          }
+        }
+      } catch {
+        // ignore
       }
       setLoading(false);
     }
@@ -380,6 +415,11 @@ export default function StudentLessonPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-3 sm:px-4 pt-4 flex flex-col gap-4">
+        {offlineCached && (
+          <div className="rounded-2xl bg-sky-500/15 border border-sky-400/40 px-3.5 py-2 text-xs font-bold text-sky-200 text-center">
+            📶 وضع أوفلاين — تم تحميل الدرس والبطاقات من ذاكرة جهازك بدون إنترنت
+          </div>
+        )}
         {/* Day 18: Mode Switcher (Interactive Lesson vs. Flashcards Study Mode) */}
         {flashcards.length > 0 && (
           <div className="grid grid-cols-2 gap-2 bg-[#111a2e] border border-[#1e2d4a] p-1.5 rounded-2xl">
