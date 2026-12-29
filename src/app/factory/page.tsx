@@ -171,7 +171,7 @@ export default function FactoryPage() {
       const backupPayload = {
         app: "OstazMotion PRO",
         exportedAt: new Date().toISOString(),
-        milestone: "OstazMotion PRO v98",
+        milestone: "OstazMotion PRO v100",
         lessons: lessons || [],
         slides: slidesRes.data || [],
         quiz_attempts: attemptsRes.data || [],

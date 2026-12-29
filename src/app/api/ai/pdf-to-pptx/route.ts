@@ -102,8 +102,107 @@ export async function POST(req: Request) {
       );
     }
 
+    // ─── Mode 0A: Binary Chunk Upload (2MB chunks -> Gemini Files API, bypasses 4.5MB Vercel limit, supports up to 500MB) ───
+    const contentType = req.headers.get("content-type") || "";
+    if (contentType.includes("application/octet-stream")) {
+      const uploadUrl = req.headers.get("x-upload-url") || "";
+      const offset = req.headers.get("x-upload-offset") || "0";
+      const isFinal = req.headers.get("x-is-final") === "1";
+
+      if (!uploadUrl.startsWith("https://generativelanguage.googleapis.com/")) {
+        return NextResponse.json(
+          { error: "رابط الرفع غير صالح." },
+          { status: 400 }
+        );
+      }
+
+      const buf = await req.arrayBuffer();
+      const upRes = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Length": String(buf.byteLength),
+          "X-Goog-Upload-Offset": offset,
+          "X-Goog-Upload-Command": isFinal ? "upload, finalize" : "upload",
+        },
+        body: buf,
+      });
+
+      if (!upRes.ok) {
+        const errTxt = await upRes.text().catch(() => "");
+        return NextResponse.json(
+          { error: `فشل رفع جزء من الملف (${upRes.status}): ${errTxt.slice(0, 180)}` },
+          { status: 500 }
+        );
+      }
+
+      if (isFinal) {
+        const finJson = await upRes.json().catch(() => ({}));
+        const fileObj = finJson?.file || finJson;
+        if (!fileObj?.uri) {
+          return NextResponse.json(
+            { error: "اكتمل الرفع لكن لم يتم استلام رابط الملف من Gemini." },
+            { status: 500 }
+          );
+        }
+        return NextResponse.json({
+          ok: true,
+          fileUri: String(fileObj.uri),
+          geminiFileName: String(fileObj.name || ""),
+          state: String(fileObj.state || "ACTIVE"),
+        });
+      }
+
+      return NextResponse.json({ ok: true });
+    }
+
     const body = await req.json();
     const action = String(body?.action || "generate");
+
+    // ─── Mode 0B: Start Resumable Upload Session on Gemini Files API (up to 500MB) ───
+    if (action === "init_upload") {
+      const fileName = String(body?.fileName || "document.pdf");
+      const fileSize = Number(body?.fileSize || 0);
+      if (!fileSize || fileSize > 500 * 1024 * 1024) {
+        return NextResponse.json(
+          { error: "حجم الملف غير صالح أو يتجاوز 500MB." },
+          { status: 400 }
+        );
+      }
+
+      const startRes = await fetch(
+        "https://generativelanguage.googleapis.com/upload/v1beta/files",
+        {
+          method: "POST",
+          headers: {
+            "x-goog-api-key": apiKey,
+            "X-Goog-Upload-Protocol": "resumable",
+            "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Header-Content-Length": String(fileSize),
+            "X-Goog-Upload-Header-Content-Type": "application/pdf",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ file: { display_name: fileName } }),
+        }
+      );
+
+      if (!startRes.ok) {
+        const errTxt = await startRes.text().catch(() => "");
+        return NextResponse.json(
+          { error: `تعذر بدء جلسة رفع الملف (${startRes.status}): ${errTxt.slice(0, 180)}` },
+          { status: 500 }
+        );
+      }
+
+      const uploadUrl = startRes.headers.get("x-goog-upload-url") || "";
+      if (!uploadUrl) {
+        return NextResponse.json(
+          { error: "لم يُرجع خادم Gemini رابط رفع صالح." },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({ uploadUrl });
+    }
 
     // ─── Mode 2: Per-Slide AI Magic Rewrite / Transform ───
     if (action === "rewrite") {
@@ -179,6 +278,8 @@ ${JSON.stringify(slide, null, 2)}
     // ─── Mode 1: Full Multimodal PDF -> PowerPoint Generation ───
     const {
       pdfBase64 = "",
+      fileUri = "",
+      geminiFileName = "",
       fileName = "document.pdf",
       slideCount = 10,
       dialect = "msa",
@@ -190,6 +291,8 @@ ${JSON.stringify(slide, null, 2)}
       density = "balanced",
     } = body as {
       pdfBase64?: string;
+      fileUri?: string;
+      geminiFileName?: string;
       fileName?: string;
       slideCount?: number;
       dialect?: "egyptian" | "msa";
@@ -201,7 +304,7 @@ ${JSON.stringify(slide, null, 2)}
       density?: "visual" | "balanced" | "detailed";
     };
 
-    if (!pdfBase64 || pdfBase64.length < 100) {
+    if (!fileUri && (!pdfBase64 || pdfBase64.length < 100)) {
       return NextResponse.json(
         { error: "ارفع ملف PDF صالح أولاً." },
         { status: 400 }
@@ -281,21 +384,46 @@ ${toneInstruction}
   ]
 }`;
 
-    const cleanBase64 = pdfBase64.includes(",")
-      ? pdfBase64.split(",")[1]
-      : pdfBase64;
+    let mediaPart: Record<string, unknown>;
+    if (fileUri) {
+      // Wait briefly if Gemini is still indexing the uploaded large PDF
+      if (geminiFileName) {
+        for (let tries = 0; tries < 15; tries++) {
+          const checkRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/${geminiFileName}`,
+            { headers: { "x-goog-api-key": apiKey } }
+          ).catch(() => null);
+          if (checkRes && checkRes.ok) {
+            const meta = await checkRes.json().catch(() => ({}));
+            if (meta?.state === "ACTIVE") break;
+            if (meta?.state === "FAILED") {
+              throw new Error("تعذر معالجة ملف الـ PDF على خادم Gemini. جرّب تقليل حجمه أو تقسيمه.");
+            }
+          }
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+      mediaPart = {
+        file_data: {
+          mime_type: "application/pdf",
+          file_uri: fileUri,
+        },
+      };
+    } else {
+      const cleanBase64 = pdfBase64.includes(",")
+        ? pdfBase64.split(",")[1]
+        : pdfBase64;
+      mediaPart = {
+        inline_data: {
+          mime_type: "application/pdf",
+          data: cleanBase64,
+        },
+      };
+    }
 
     const { parsed, model } = await callGeminiJSON(
       apiKey,
-      [
-        { text: prompt },
-        {
-          inline_data: {
-            mime_type: "application/pdf",
-            data: cleanBase64,
-          },
-        },
-      ],
+      [{ text: prompt }, mediaPart],
       0.45
     );
 

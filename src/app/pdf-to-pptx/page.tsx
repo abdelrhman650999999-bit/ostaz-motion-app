@@ -176,6 +176,8 @@ export default function PdfToPptxPage() {
 
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfBase64, setPdfBase64] = useState<string>("");
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadPhase, setUploadPhase] = useState<string>("");
   const [dragActive, setDragActive] = useState(false);
 
   const [subject, setSubject] = useState("دراسات اجتماعية");
@@ -335,33 +337,106 @@ export default function PdfToPptxPage() {
       setErrMsg("من فضلك اختر ملف PDF فقط.");
       return;
     }
-    if (f.size > 15 * 1024 * 1024) {
-      setErrMsg("حجم الملف كبير (الحد الأقصى 15MB). قسّم الملزمة أو اختر جزء أصغر.");
+    if (f.size > 500 * 1024 * 1024) {
+      setErrMsg("حجم الملف يتجاوز الحد الأقصى (500MB).");
       return;
     }
     setPdfFile(f);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPdfBase64(String(reader.result || ""));
-    };
-    reader.readAsDataURL(f);
+    setUploadProgress(0);
+    setUploadPhase("");
+    // Fast inline base64 only for small files <= 2.5MB; larger files (up to 500MB) stream in 2MB chunks with zero RAM spike
+    if (f.size <= 2.5 * 1024 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setPdfBase64(String(reader.result || ""));
+      };
+      reader.readAsDataURL(f);
+    } else {
+      setPdfBase64("");
+    }
   }
 
   async function handleGenerate() {
-    if (!pdfFile || !pdfBase64) {
+    if (!pdfFile) {
       setErrMsg("ارفع ملف PDF أولاً.");
       return;
     }
     setGenerating(true);
     setErrMsg(null);
     setOkMsg(null);
+    setUploadProgress(0);
+    setUploadPhase("");
     try {
+      let fileUri = "";
+      let geminiFileName = "";
+      let inlineB64 = pdfBase64;
+
+      if (pdfFile.size > 2.5 * 1024 * 1024 || !inlineB64) {
+        setUploadPhase("جاري تجهيز قناة الرفع السريع...");
+        const initRes = await fetch("/api/ai/pdf-to-pptx", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "init_upload",
+            fileName: pdfFile.name,
+            fileSize: pdfFile.size,
+          }),
+        });
+        const initData = await initRes.json();
+        if (!initRes.ok || !initData?.uploadUrl) {
+          throw new Error(initData?.error || "تعذر بدء رفع الملف الكبير.");
+        }
+
+        const uploadUrl = String(initData.uploadUrl);
+        // 2MB exact multiple of 256KB (required by Google Resumable Upload & safely under Vercel's 4.5MB limit)
+        const CHUNK_SIZE = 2 * 1024 * 1024;
+        let offset = 0;
+
+        while (offset < pdfFile.size) {
+          const end = Math.min(offset + CHUNK_SIZE, pdfFile.size);
+          const isFinal = end >= pdfFile.size;
+          const pct = Math.min(99, Math.round((end / pdfFile.size) * 100));
+          setUploadProgress(pct);
+          setUploadPhase(
+            `جاري رفع الملف (${pct}% — ${(end / (1024 * 1024)).toFixed(1)} / ${(pdfFile.size / (1024 * 1024)).toFixed(1)} MB)...`
+          );
+
+          const chunkBuf = await pdfFile.slice(offset, end).arrayBuffer();
+          const chunkRes = await fetch("/api/ai/pdf-to-pptx", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "x-upload-url": uploadUrl,
+              "x-upload-offset": String(offset),
+              "x-is-final": isFinal ? "1" : "0",
+            },
+            body: chunkBuf,
+          });
+          const chunkJson = await chunkRes.json().catch(() => ({}));
+          if (!chunkRes.ok) {
+            throw new Error(chunkJson?.error || "انقطع الرفع أثناء إرسال جزء من الملف.");
+          }
+          if (isFinal) {
+            fileUri = String(chunkJson?.fileUri || "");
+            geminiFileName = String(chunkJson?.geminiFileName || "");
+          }
+          offset = end;
+        }
+        setUploadProgress(100);
+        setUploadPhase("اكتمل الرفع ✓ — جاري تحليل الصفحات وبناء الشرائح بالذكاء الاصطناعي...");
+        inlineB64 = "";
+      } else {
+        setUploadPhase("جاري تحليل الملف وبناء الشرائح بالذكاء الاصطناعي...");
+      }
+
       const res = await fetch("/api/ai/pdf-to-pptx", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "generate",
-          pdfBase64,
+          pdfBase64: inlineB64 || undefined,
+          fileUri: fileUri || undefined,
+          geminiFileName: geminiFileName || undefined,
           fileName: pdfFile.name,
           slideCount,
           dialect,
@@ -404,6 +479,8 @@ export default function PdfToPptxPage() {
       );
     } finally {
       setGenerating(false);
+      setUploadPhase("");
+      setUploadProgress(0);
     }
   }
 
@@ -810,7 +887,7 @@ export default function PdfToPptxPage() {
               <Sparkles className="w-4 h-4" /> 1. ارفع ملف PDF واضبط هوية العرض
             </h2>
             <span className="text-[11px] text-slate-400">
-              يدعم العربي + الكتب المصورة (Scanned) حتى 15MB
+              يدعم العربي + الكتب المصورة (Scanned) حتى 500MB (رفع مجزّأ سريع)
             </span>
           </div>
 
@@ -877,6 +954,23 @@ export default function PdfToPptxPage() {
               </>
             )}
           </div>
+
+          {generating && uploadPhase && (
+            <div className="rounded-2xl bg-[#0b1120] border border-amber-400/40 p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs font-black text-amber-300">
+                <span>{uploadPhase}</span>
+                {uploadProgress > 0 && <span>{uploadProgress}%</span>}
+              </div>
+              {uploadProgress > 0 && (
+                <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-l from-amber-400 to-orange-500 transition-all duration-200"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Deck Mode */}
           <div>
