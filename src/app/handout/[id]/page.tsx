@@ -33,6 +33,9 @@ export default function PrintableHandoutPage() {
   const [showQr, setShowQr] = useState(true);
   // Day 52: Printable Exam Versions A / B / C (anti-cheating seeded shuffle)
   const [examVersion, setExamVersion] = useState<"handout" | "A" | "B" | "C">("handout");
+  const [inkSaver, setInkSaver] = useState(false);
+  const [fontScale, setFontScale] = useState<"sm" | "md" | "lg">("md");
+  const [showStudentBox, setShowStudentBox] = useState(true);
 
   useEffect(() => {
     async function load() {
@@ -171,6 +174,55 @@ export default function PrintableHandoutPage() {
             </div>
 
             <button
+              type="button"
+              onClick={() => setInkSaver((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border ${
+                inkSaver
+                  ? "bg-white text-slate-950 border-white"
+                  : "bg-[#16233d] text-slate-200 border-[#2a3f66]"
+              }`}
+              title="طباعة أبيض وأسود لتوفير الحبر في المكتبة"
+            >
+              {inkSaver ? "توفير حبر: مفعّل" : "توفير حبر"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStudentBox((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border ${
+                showStudentBox
+                  ? "bg-sky-500/20 text-sky-200 border-sky-400"
+                  : "bg-[#16233d] text-slate-200 border-[#2a3f66]"
+              }`}
+            >
+              {showStudentBox ? "خانة الاسم: ظاهرة" : "خانة الاسم: مخفية"}
+            </button>
+
+            <div className="flex items-center gap-0.5 bg-[#16233d] p-0.5 rounded-xl border border-[#2a3f66]">
+              {(
+                [
+                  ["sm", "أ-"],
+                  ["md", "أ"],
+                  ["lg", "أ+"],
+                ] as const
+              ).map(([sz, lbl]) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setFontScale(sz)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black ${
+                    fontScale === sz
+                      ? "bg-amber-400 text-slate-950"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                  title="حجم خط الطباعة"
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <button
               onClick={() => window.print()}
               className="px-3.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg"
             >
@@ -180,7 +232,25 @@ export default function PrintableHandoutPage() {
         </div>
       </header>
 
-      <main className="max-w-[210mm] mx-auto my-5 bg-white shadow-2xl rounded-2xl p-6 sm:p-10 print:shadow-none print:my-0 print:rounded-none print:p-6">
+      <main
+        className={`max-w-[210mm] mx-auto my-5 bg-white shadow-2xl rounded-2xl p-6 sm:p-10 print:shadow-none print:my-0 print:rounded-none print:p-6 ${
+          inkSaver ? "grayscale" : ""
+        } ${
+          fontScale === "sm"
+            ? "text-xs"
+            : fontScale === "lg"
+            ? "text-base"
+            : "text-sm"
+        }`}
+      >
+        {showStudentBox && (
+          <div className="grid grid-cols-3 gap-3 border border-slate-900 rounded-xl px-4 py-2.5 mb-4 text-xs font-bold text-slate-900">
+            <div>الاسم: ....................................</div>
+            <div>المجموعة / الفصل: ....................</div>
+            <div>الدرجة: ........ / ........</div>
+          </div>
+        )}
+
         <div className="border-2 border-slate-900 rounded-2xl p-5 mb-6 bg-slate-50 print:bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-slate-600 mb-2">
             <span>{brandName}</span>

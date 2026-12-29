@@ -1033,6 +1033,20 @@ export default function StudioPage() {
   }
 
   // Day 57: Quick +/- 1s duration nudge on active slide
+  function autoTimeSlidesFromNotes() {
+    if (slides.length === 0) return;
+    setSlides((prev) =>
+      prev.map((sl, idx) => {
+        const text = (sl.speaker_notes || "").trim() || `${sl.title} ${sl.subtitle || ""}`;
+        const words = text.split(/\s+/).filter(Boolean).length;
+        const est = idx === 0 ? Math.max(4, Math.min(8, Math.round(words / 2.2) + 2)) : Math.max(4, Math.min(18, Math.round(words / 2.2) + 2));
+        return { ...sl, duration: est };
+      })
+    );
+    setHasUnsavedChanges(true);
+    setStatusMsg({ text: "تم ضبط مدة كل الشرائح تلقائياً حسب طول سكريبت الشرح! اضغط حفظ." });
+  }
+
   function nudgeActiveDuration(delta: number) {
     setSlides((prev) =>
       prev.map((s, i) =>
@@ -2361,6 +2375,14 @@ ${seoPack.hashtags.join(" ")}`}
                   className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-black"
                 >
                   🔥 ليلة الامتحان
+                </button>
+                <button
+                  type="button"
+                  onClick={autoTimeSlidesFromNotes}
+                  className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-black"
+                  title="حساب المدة المثالية لكل شريحة تلقائياً حسب طول الكلام"
+                >
+                  ⏱️ ضبط المدة تلقائياً
                 </button>
               </div>
               <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-200">

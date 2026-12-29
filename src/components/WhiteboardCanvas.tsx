@@ -531,6 +531,27 @@ export default function WhiteboardCanvas({
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
+    // Pack I (v76): Cinematic radial studio spotlight + soft depth vignette
+    const spotGrad = ctx.createRadialGradient(
+      W * 0.5,
+      H * 0.36,
+      40,
+      W * 0.5,
+      H * 0.45,
+      Math.max(W, H) * 0.72
+    );
+    if (pal.isDark) {
+      spotGrad.addColorStop(0, `${pal.accent}1a`);
+      spotGrad.addColorStop(0.55, "rgba(0,0,0,0)");
+      spotGrad.addColorStop(1, "rgba(2,6,23,0.42)");
+    } else {
+      spotGrad.addColorStop(0, `${pal.accent}0f`);
+      spotGrad.addColorStop(0.65, "rgba(255,255,255,0)");
+      spotGrad.addColorStop(1, "rgba(15,23,42,0.06)");
+    }
+    ctx.fillStyle = spotGrad;
+    ctx.fillRect(0, 0, W, H);
+
     ctx.fillStyle = pal.grid;
     const step = 48;
     for (let gx = step; gx < W; gx += step) {
@@ -543,6 +564,13 @@ export default function WhiteboardCanvas({
       ctx.fillStyle = "#5c3a21";
       ctx.fillRect(0, H - 22, W, 22);
     }
+
+    // Pack I (v76): Crisp subtle frame border & accent top-right glow
+    ctx.save();
+    ctx.strokeStyle = pal.isDark ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.07)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 24, W - 48, H - 48);
+    ctx.restore();
 
     ctx.save();
     const enterT = easeOutCubic(p / 0.16);
