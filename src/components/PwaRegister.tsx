@@ -47,7 +47,7 @@ export default function PwaRegister() {
   return (
     <div
       dir="rtl"
-      className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:w-80 z-50 bg-[#111a2e] border border-amber-400/50 rounded-2xl p-3 shadow-2xl flex items-center gap-3"
+      className="fixed bottom-3 left-3 right-3 max-w-[calc(100vw-24px)] sm:left-auto sm:right-4 sm:w-80 z-50 bg-[#111a2e] border border-amber-400/50 rounded-2xl p-2.5 shadow-2xl flex items-center gap-2"
     >
       <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 font-black text-lg flex items-center justify-center shrink-0">
         أ
