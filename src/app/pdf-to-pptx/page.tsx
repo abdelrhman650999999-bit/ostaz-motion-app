@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
+import { renderCarouselSlidePNG } from "@/lib/carouselExport";
 import { STUDIO_FONTS } from "@/lib/studioThemes";
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
 import {
   ArrowRight,
+  ArrowLeft,
   FileUp,
   Sparkles,
   Download,
@@ -18,15 +20,30 @@ import {
   CheckCircle2,
   Presentation,
   FileText,
+  Wand2,
+  Copy,
+  Trash2,
+  Plus,
+  Images,
+  X,
+  BookOpen,
+  Flame,
+  Briefcase,
+  HelpCircle,
 } from "lucide-react";
 
 const DECK_THEMES = [
   {
     id: "royal",
     label: "ملكي ذهبي",
-    desc: "كحلي داكن + ذهبي فاخر",
+    desc: "كحلي داكن + ذهبي",
     surface: "cinema",
     paletteId: "royal",
+    bgHex: "#0b1120",
+    cardHex: "#16233d",
+    inkHex: "#f8fafc",
+    subHex: "#cbd5e1",
+    accentHex: "#eab308",
     previewBg: "from-[#0b1120] to-[#1e293b]",
     previewAccent: "bg-amber-400",
     previewText: "text-amber-300",
@@ -34,11 +51,16 @@ const DECK_THEMES = [
   {
     id: "modern",
     label: "عصري فاتح",
-    desc: "أبيض نقي + أزرق تنفيذي",
+    desc: "أبيض نقي + أزرق",
     surface: "whiteboard",
     paletteId: "auto",
+    bgHex: "#ffffff",
+    cardHex: "#f1f5f9",
+    inkHex: "#0f172a",
+    subHex: "#475569",
+    accentHex: "#ea580c",
     previewBg: "from-slate-50 to-sky-100",
-    previewAccent: "bg-sky-600",
+    previewAccent: "bg-orange-500",
     previewText: "text-slate-900",
   },
   {
@@ -47,6 +69,11 @@ const DECK_THEMES = [
     desc: "أخضر عميق + زمردي",
     surface: "chalkboard",
     paletteId: "emerald",
+    bgHex: "#103322",
+    cardHex: "#0a2417",
+    inkHex: "#fef9e7",
+    subHex: "#a7f3d0",
+    accentHex: "#10b981",
     previewBg: "from-[#0d2a1c] to-[#14532d]",
     previewAccent: "bg-emerald-400",
     previewText: "text-emerald-200",
@@ -54,13 +81,61 @@ const DECK_THEMES = [
   {
     id: "cinema",
     label: "سينمائي حاد",
-    desc: "داكن فخم + قرمزي حماسي",
+    desc: "داكن فخم + قرمزي",
     surface: "cinema",
     paletteId: "crimson",
+    bgHex: "#14070b",
+    cardHex: "#280f18",
+    inkHex: "#fff1f2",
+    subHex: "#fecdd3",
+    accentHex: "#e11d48",
     previewBg: "from-[#1a0509] to-[#3b0712]",
     previewAccent: "bg-rose-500",
     previewText: "text-rose-200",
   },
+  {
+    id: "violet",
+    label: "بنفسجي إبداعي",
+    desc: "ليلي + بنفسجي حديث",
+    surface: "cinema",
+    paletteId: "violet",
+    bgHex: "#110d26",
+    cardHex: "#1e1740",
+    inkHex: "#f5f3ff",
+    subHex: "#ddd6fe",
+    accentHex: "#8b5cf6",
+    previewBg: "from-[#110d26] to-[#2e1065]",
+    previewAccent: "bg-violet-400",
+    previewText: "text-violet-200",
+  },
+  {
+    id: "sand",
+    label: "فيروزي دافئ",
+    desc: "فاتح راقي + فيروزي",
+    surface: "whiteboard",
+    paletteId: "sand",
+    bgHex: "#fcfaf5",
+    cardHex: "#efe9dc",
+    inkHex: "#1e293b",
+    subHex: "#475569",
+    accentHex: "#0d9488",
+    previewBg: "from-[#fcfaf5] to-[#e6f5f3]",
+    previewAccent: "bg-teal-600",
+    previewText: "text-teal-900",
+  },
+] as const;
+
+const DECK_MODES = [
+  { id: "lesson", label: "حصة شرح", desc: "متدرجة وممتعة", Icon: BookOpen },
+  { id: "revision", label: "ليلة الامتحان", desc: "مركّزة وساخنة", Icon: Flame },
+  { id: "exec", label: "عرض تنفيذي", desc: "أرقام وقرارات", Icon: Briefcase },
+  { id: "quiz", label: "بنك أسئلة", desc: "تدريب وتقييم", Icon: HelpCircle },
+] as const;
+
+const DENSITY_OPTIONS = [
+  { id: "visual", label: "بصري خفيف" },
+  { id: "balanced", label: "متوازن" },
+  { id: "detailed", label: "تفصيلي للمذاكرة" },
 ] as const;
 
 const LAYOUT_NAMES: Record<string, string> = {
@@ -78,33 +153,51 @@ const LAYOUT_NAMES: Record<string, string> = {
   endscreen: "خاتمة",
 };
 
+const ALL_LAYOUTS = Object.keys(LAYOUT_NAMES);
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function PdfToPptxPage() {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [userId, setUserId] = useState<string | null>(null);
   const [brandName, setBrandName] = useState("أستاذ موشن PRO");
 
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfBase64, setPdfBase64] = useState<string>("");
+  const [dragActive, setDragActive] = useState(false);
+
   const [subject, setSubject] = useState("دراسات اجتماعية");
   const [grade, setGrade] = useState("الثالث الإعدادي");
-  const [slideCount, setSlideCount] = useState(8);
+  const [pageRange, setPageRange] = useState("");
+  const [slideCount, setSlideCount] = useState(10);
   const [dialect, setDialect] = useState<"msa" | "egyptian">("msa");
+  const [deckMode, setDeckMode] = useState<"lesson" | "revision" | "exec" | "quiz">("lesson");
+  const [density, setDensity] = useState<"visual" | "balanced" | "detailed">("balanced");
   const [fontId, setFontId] = useState("cairo");
   const [themeId, setThemeId] = useState<string>("royal");
   const [focusNotes, setFocusNotes] = useState("");
 
   const [generating, setGenerating] = useState(false);
+  const [rewriting, setRewriting] = useState<string | null>(null);
   const [exportingPptx, setExportingPptx] = useState(false);
+  const [exportingCarousel, setExportingCarousel] = useState(false);
   const [savingStudio, setSavingStudio] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
 
   const [deckTitle, setDeckTitle] = useState("");
+  const [deckSummary, setDeckSummary] = useState("");
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const activeTheme =
-    DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
+  const activeTheme = DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
+  const activeFont = STUDIO_FONTS.find((f) => f.id === fontId) || STUDIO_FONTS[0];
+  const currentSlide = slides[selectedIdx];
 
   useEffect(() => {
     async function init() {
@@ -122,51 +215,50 @@ export default function PdfToPptxPage() {
         .eq("id", session.user.id)
         .maybeSingle();
       if (prof) {
-        const bn =
-          (prof.brand_name as string)?.trim() ||
-          (prof.full_name as string)?.trim();
-        if (bn) setBrandName(bn);
+        setBrandName(
+          (prof.brand_name as string) ||
+            (prof.full_name as string) ||
+            "أستاذ موشن PRO"
+        );
       }
     }
     init();
   }, [router]);
 
-  function handleFilePick(e: React.ChangeEvent<HTMLInputElement>) {
+  function processPdfFile(f: File | undefined | null) {
+    if (!f) return;
     setErrMsg(null);
     setOkMsg(null);
-    const f = e.target.files?.[0];
-    if (!f) return;
     if (f.type !== "application/pdf" && !f.name.toLowerCase().endsWith(".pdf")) {
-      setErrMsg("اختار ملف بصيغة PDF فقط.");
+      setErrMsg("من فضلك اختر ملف PDF فقط.");
       return;
     }
     if (f.size > 15 * 1024 * 1024) {
-      setErrMsg("حجم الملف كبير — اختار ملف PDF أصغر من 15 ميجابايت.");
+      setErrMsg("حجم الملف كبير (الحد الأقصى 15MB). قسّم الملزمة أو اختر جزء أصغر.");
       return;
     }
     setPdfFile(f);
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPdfBase64(reader.result);
-      }
+      setPdfBase64(String(reader.result || ""));
     };
     reader.readAsDataURL(f);
   }
 
-  async function handleGenerateDeck() {
-    if (!pdfBase64 || !pdfFile) {
+  async function handleGenerate() {
+    if (!pdfFile || !pdfBase64) {
       setErrMsg("ارفع ملف PDF أولاً.");
       return;
     }
+    setGenerating(true);
     setErrMsg(null);
     setOkMsg(null);
-    setGenerating(true);
     try {
       const res = await fetch("/api/ai/pdf-to-pptx", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: "generate",
           pdfBase64,
           fileName: pdfFile.name,
           slideCount,
@@ -174,38 +266,62 @@ export default function PdfToPptxPage() {
           subject,
           grade,
           focusNotes,
+          pageRange,
+          deckMode,
+          density,
         }),
       });
       const data = await res.json();
-      if (!res.ok || !Array.isArray(data.slides) || data.slides.length === 0) {
-        throw new Error(data.error || "تعذر تحليل ملف الـ PDF.");
-      }
-
-      const mapped: CanvasSlide[] = data.slides.map(
-        (s: Record<string, unknown>, idx: number) => ({
-          id: `pdf-sl-${idx}-${Date.now()}`,
-          order_index: idx,
-          layout: String(s.layout || "bullets"),
-          duration: Number(s.duration) || 6,
-          title: String(s.title || `شريحة ${idx + 1}`),
-          subtitle: String(s.subtitle || ""),
-          speaker_notes: String(s.speaker_notes || ""),
-          content: (s.content as Record<string, unknown>) || {},
-        })
-      );
-
+      if (!res.ok) throw new Error(data?.error || "تعذر تحويل ملف PDF.");
+      const rawSlides = Array.isArray(data.slides) ? data.slides : [];
+      if (rawSlides.length === 0) throw new Error("لم يتم توليد شرائح من الملف.");
       setDeckTitle(String(data.deckTitle || pdfFile.name.replace(/\.pdf$/i, "")));
-      setSlides(mapped);
+      setDeckSummary(String(data.summary || ""));
+      setSlides(rawSlides as CanvasSlide[]);
       setSelectedIdx(0);
-      setOkMsg(
-        `تم تصميم عرض احترافي من ${mapped.length} شرائح متنوعة! راجعها أو حمّل الباوربوينت فوراً.`
-      );
+      setOkMsg(`تم تحليل الـ PDF وبناء عرض مبهر من ${rawSlides.length} شريحة بنجاح!`);
     } catch (err: unknown) {
       setErrMsg(
-        err instanceof Error ? err.message : "حدث خطأ أثناء تحويل ملف الـ PDF."
+        err instanceof Error ? err.message : "حدث خطأ أثناء تحليل الـ PDF."
       );
     } finally {
       setGenerating(false);
+    }
+  }
+
+  async function handleAiRewrite(
+    instruction: "shorten" | "expand" | "compare" | "mindmap" | "table" | "quiz"
+  ) {
+    if (!currentSlide) return;
+    setRewriting(instruction);
+    setErrMsg(null);
+    setOkMsg(null);
+    try {
+      const res = await fetch("/api/ai/pdf-to-pptx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "rewrite",
+          slide: currentSlide,
+          instruction,
+          dialect,
+          subject,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "تعذر تعديل الشريحة بالـ AI.");
+      if (data?.slide) {
+        setSlides((prev) =>
+          prev.map((s, i) => (i === selectedIdx ? (data.slide as CanvasSlide) : s))
+        );
+        setOkMsg("تم تطوير الشريحة الحالية بالذكاء الاصطناعي!");
+      }
+    } catch (err: unknown) {
+      setErrMsg(
+        err instanceof Error ? err.message : "تعذر تنفيذ أمر الذكاء الاصطناعي."
+      );
+    } finally {
+      setRewriting(null);
     }
   }
 
@@ -224,7 +340,7 @@ export default function PdfToPptxPage() {
         fontId,
         paletteId: activeTheme.paletteId,
       });
-      setOkMsg("تم تنزيل ملف الباوربوينت (.pptx) بنجاح!");
+      setOkMsg("تم تنزيل ملف الباوربوينت (.pptx) مع ملاحظات المذيع!");
     } catch (err: unknown) {
       setErrMsg(
         err instanceof Error ? err.message : "تعذر تصدير ملف الباوربوينت."
@@ -234,247 +350,455 @@ export default function PdfToPptxPage() {
     }
   }
 
+  async function handleDownloadCarousel() {
+    if (slides.length === 0) return;
+    setExportingCarousel(true);
+    setErrMsg(null);
+    setOkMsg(null);
+    try {
+      for (let i = 0; i < slides.length; i++) {
+        const dataUrl = await renderCarouselSlidePNG({
+          slide: slides[i],
+          index: i,
+          total: slides.length,
+          subject: subject || deckTitle,
+          surface: activeTheme.surface,
+          brandName,
+          fontId,
+          paletteId: activeTheme.paletteId,
+        });
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = `slide-${String(i + 1).padStart(2, "0")}.png`;
+        a.click();
+        await new Promise((r) => setTimeout(r, 180));
+      }
+      setOkMsg(`تم تنزيل ${slides.length} صورة كاروسيل عالية الجودة (1080×1080)!`);
+    } catch (err: unknown) {
+      setErrMsg(
+        err instanceof Error ? err.message : "تعذر تصدير صور الكاروسيل."
+      );
+    } finally {
+      setExportingCarousel(false);
+    }
+  }
+
   async function handleOpenInStudio() {
-    if (!userId || slides.length === 0) return;
+    if (slides.length === 0 || !userId) return;
     setSavingStudio(true);
     setErrMsg(null);
     try {
-      const shareCode = Math.random().toString(36).slice(2, 8).toUpperCase();
       const { data: created, error } = await supabase
         .from("lessons")
         .insert({
           user_id: userId,
-          title: (deckTitle || "درس من PDF").slice(0, 120),
-          subject,
-          grade,
+          title: deckTitle || "عرض من PDF",
+          subject: subject || "عام",
+          grade: grade || "",
           surface: activeTheme.surface,
-          share_code: shareCode,
         })
         .select()
         .single();
-      if (error || !created) {
-        throw new Error(error?.message || "تعذر حفظ الدرس في السحابة.");
-      }
+      if (error || !created) throw new Error(error?.message || "تعذر إنشاء الدرس");
 
-      const rows = slides.map((s, idx) => ({
-        lesson_id: created.id,
-        order_index: idx,
-        layout: s.layout,
-        duration: s.duration || 6,
-        title: s.title,
-        subtitle: s.subtitle,
-        icon: "crown",
-        speaker_notes: s.speaker_notes,
-        content:
-          idx === 0
-            ? {
-                ...(s.content || {}),
-                deckStyle: {
-                  fontId,
-                  paletteId: activeTheme.paletteId,
-                  showSubtitles: false,
-                  enableBumpers: true,
-                  highlightSweep: true,
-                  kenBurns: true,
-                  showProgressBar: true,
-                  sfxEnabled: true,
-                },
-              }
-            : s.content || {},
-      }));
+      const rows = slides.map((s, idx) => {
+        const baseContent =
+          s.content && typeof s.content === "object"
+            ? { ...(s.content as Record<string, unknown>) }
+            : {};
+        if (idx === 0) {
+          baseContent.deckStyle = {
+            fontId,
+            paletteId: activeTheme.paletteId,
+            showSubtitles: true,
+            enableBumpers: true,
+            highlightSweep: true,
+            kenBurns: true,
+            showProgressBar: true,
+            sfxEnabled: true,
+          };
+        }
+        return {
+          lesson_id: created.id,
+          order_index: idx,
+          layout: s.layout || (idx === 0 ? "cover" : "bullets"),
+          duration: Number(s.duration) || 6,
+          title: s.title || `شريحة ${idx + 1}`,
+          subtitle: s.subtitle || "",
+          icon: s.icon || "bulb",
+          speaker_notes: s.speaker_notes || "",
+          content: baseContent,
+        };
+      });
 
-      const { error: slErr } = await supabase.from("slides").insert(rows);
-      if (slErr) throw new Error(slErr.message);
+      const { error: slideErr } = await supabase.from("slides").insert(rows);
+      if (slideErr) throw new Error(slideErr.message);
 
       router.push(`/studio/${created.id}`);
     } catch (err: unknown) {
       setErrMsg(
-        err instanceof Error ? err.message : "تعذر فتح العرض في الاستوديو."
+        err instanceof Error ? err.message : "تعذر حفظ العرض في الاستوديو."
       );
-    } finally {
       setSavingStudio(false);
     }
   }
 
-  const activeSlide = slides[selectedIdx];
+  function updateSelected(patch: Partial<CanvasSlide>) {
+    setSlides((prev) =>
+      prev.map((s, i) => (i === selectedIdx ? { ...s, ...patch } : s))
+    );
+  }
+
+  function updateSelectedContent(patch: Record<string, unknown>) {
+    setSlides((prev) =>
+      prev.map((s, i) =>
+        i === selectedIdx
+          ? {
+              ...s,
+              content: {
+                ...(s.content && typeof s.content === "object"
+                  ? (s.content as Record<string, unknown>)
+                  : {}),
+                ...patch,
+              },
+            }
+          : s
+      )
+    );
+  }
+
+  function moveSlide(dir: -1 | 1) {
+    const target = selectedIdx + dir;
+    if (target < 0 || target >= slides.length) return;
+    setSlides((prev) => {
+      const next = [...prev];
+      const temp = next[selectedIdx];
+      next[selectedIdx] = next[target];
+      next[target] = temp;
+      return next;
+    });
+    setSelectedIdx(target);
+  }
+
+  function duplicateSlide() {
+    if (!currentSlide) return;
+    const copy = JSON.parse(JSON.stringify(currentSlide)) as CanvasSlide;
+    setSlides((prev) => {
+      const next = [...prev];
+      next.splice(selectedIdx + 1, 0, copy);
+      return next;
+    });
+    setSelectedIdx(selectedIdx + 1);
+  }
+
+  function deleteSlide() {
+    if (slides.length <= 1) return;
+    setSlides((prev) => prev.filter((_, i) => i !== selectedIdx));
+    setSelectedIdx((prev) => Math.max(0, prev - 1));
+  }
+
+  function addBlankSlide() {
+    const blank: CanvasSlide = {
+      layout: "bullets",
+      duration: 6,
+      title: "عنوان الشريحة الجديدة",
+      subtitle: "فكرة فرعية مختصرة",
+      icon: "bulb",
+      speaker_notes: "",
+      content: { bullets: ["النقطة الأولى", "النقطة الثانية", "النقطة الثالثة"] },
+    };
+    setSlides((prev) => {
+      const next = [...prev];
+      next.splice(selectedIdx + 1, 0, blank);
+      return next;
+    });
+    setSelectedIdx(selectedIdx + 1);
+  }
+
+  const c =
+    currentSlide?.content && typeof currentSlide.content === "object"
+      ? (currentSlide.content as Record<string, unknown>)
+      : {};
 
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-14" dir="rtl">
+    <div className="min-h-screen bg-[#0b1120] text-slate-100 pb-16">
       <header className="sticky top-0 z-30 bg-[#0b1120]/95 backdrop-blur border-b border-[#1e2d4a] px-4 py-3">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Link
               href="/dashboard"
-              className="p-2 rounded-xl bg-[#16233d] border border-[#2a3f66] text-slate-200 hover:text-amber-300"
+              className="p-2 rounded-xl bg-[#16233d] border border-[#2a3f66] text-slate-200 hover:bg-[#1e2d4a]"
+              title="العودة للوحة التحكم"
             >
               <ArrowRight className="w-4 h-4" />
             </Link>
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 shrink-0">
+              <Presentation className="w-5 h-5" />
+            </div>
             <div>
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
-                <Presentation className="w-4 h-4 text-amber-400" />
-                تحويل PDF إلى باوربوينت فخم PRO
+                PDF → PowerPoint PRO
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
+                  v2.0
+                </span>
               </h1>
               <p className="text-[11px] text-slate-400">
-                يدعم الكتب المصورة والعربية والمعادلات والجداول والخرائط
+                تحويل ذكي للملازم والكتب الممسوحة ضوئياً لعرض فاخر + تعديل AI + كاروسيل + فيديو
               </p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-black">
-            Gemini Vision PDF
-          </span>
+          {slides.length > 0 && (
+            <button
+              onClick={handleDownloadPptx}
+              disabled={exportingPptx}
+              className="px-3 py-2 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+            >
+              {exportingPptx ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">تنزيل PPTX</span>
+            </button>
+          )}
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-6 flex flex-col gap-5">
+      <main className="max-w-6xl mx-auto px-4 pt-5 flex flex-col gap-5">
         {errMsg && (
-          <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs font-bold text-rose-200 flex items-start gap-2">
+          <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs sm:text-sm font-bold text-rose-200 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
             <span>{errMsg}</span>
           </div>
         )}
         {okMsg && (
-          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/40 px-4 py-3 text-xs font-bold text-emerald-200 flex items-start gap-2">
+          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-3 text-xs sm:text-sm font-bold text-emerald-200 flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
             <span>{okMsg}</span>
           </div>
         )}
 
-        {/* Step 1: Upload PDF + Settings */}
-        <section className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-5 flex flex-col gap-4">
-          <label className="cursor-pointer border-2 border-dashed border-amber-400/50 hover:border-amber-400 rounded-2xl p-6 bg-[#0b1120] flex flex-col items-center justify-center gap-2 text-center transition">
+        {/* Step 1: Upload PDF & Pro Configuration */}
+        <section className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="text-sm sm:text-base font-black text-amber-400 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" /> 1. ارفع ملف PDF واضبط هوية العرض
+            </h2>
+            <span className="text-[11px] text-slate-400">
+              يدعم العربي + الكتب المصورة (Scanned) حتى 15MB
+            </span>
+          </div>
+
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              processPdfFile(e.dataTransfer.files?.[0]);
+            }}
+            onClick={() => fileInputRef.current?.click()}
+            className={`cursor-pointer border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center gap-2 text-center transition ${
+              dragActive
+                ? "border-amber-300 bg-amber-500/15"
+                : pdfFile
+                ? "border-emerald-400/60 bg-emerald-500/10"
+                : "border-[#2a3f66] bg-[#0b1120] hover:border-amber-400/60"
+            }`}
+          >
             <input
+              ref={fileInputRef}
               type="file"
               accept="application/pdf,.pdf"
-              onChange={handleFilePick}
+              onChange={(e) => processPdfFile(e.target.files?.[0])}
               className="hidden"
             />
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
-              {pdfFile ? (
-                <FileText className="w-6 h-6" />
-              ) : (
-                <FileUp className="w-6 h-6" />
-              )}
-            </div>
             {pdfFile ? (
-              <>
-                <div className="text-sm font-black text-white">{pdfFile.name}</div>
-                <div className="text-[11px] text-emerald-300 font-bold">
-                  جاهز للتحويل ({(pdfFile.size / (1024 * 1024)).toFixed(2)} MB) • اضغط لتغيير الملف
+              <div className="flex items-center justify-center gap-3 flex-wrap">
+                <FileText className="w-7 h-7 text-emerald-400" />
+                <div className="text-right">
+                  <div className="text-xs sm:text-sm font-black text-emerald-200 break-all">
+                    {pdfFile.name}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {formatFileSize(pdfFile.size)} • جاهز للتحليل بالذكاء الاصطناعي
+                  </div>
                 </div>
-              </>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPdfFile(null);
+                    setPdfBase64("");
+                  }}
+                  className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                  title="حذف الملف"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             ) : (
               <>
-                <div className="text-sm font-black text-white">
-                  اضغط لرفع ملف الـ PDF (حتى 15 ميجابايت)
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  ملزمة، فصل كتاب، بحث، أو PDF مصوّر — بنقرأه بدقة عالية بدون تكسير الحروف العربية
-                </div>
+                <FileUp className="w-8 h-8 text-amber-400" />
+                <span className="text-xs sm:text-sm font-black text-white">
+                  اضغط لاختيار ملف PDF أو اسحبه هنا
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  مذكرات، دروس، ملخصات، كتب مصورة، أو تقارير عربية وإنجليزية
+                </span>
               </>
             )}
-          </label>
+          </div>
 
-          {/* 4 Luxury Design Themes */}
-          <div className="flex flex-col gap-2">
-            <div className="text-xs font-black text-amber-300">
-              اختر ستايل التصميم الفخم للعرض:
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {DECK_THEMES.map((th) => (
+          {/* Deck Mode */}
+          <div>
+            <label className="text-xs font-bold text-slate-300 block mb-2">
+              نوع وهدف العرض
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {DECK_MODES.map(({ id, label, desc, Icon }) => (
                 <button
-                  key={th.id}
+                  key={id}
                   type="button"
-                  onClick={() => setThemeId(th.id)}
-                  className={`rounded-2xl p-3 border text-right transition flex flex-col gap-2 ${
-                    themeId === th.id
-                      ? "border-amber-400 ring-2 ring-amber-400/30 bg-[#16233d]"
-                      : "border-[#2a3f66] bg-[#0b1120]"
+                  onClick={() => setDeckMode(id)}
+                  className={`p-3 rounded-2xl border text-right transition flex items-start gap-2 ${
+                    deckMode === id
+                      ? "bg-amber-500/15 border-amber-400 text-white"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300 hover:border-slate-500"
                   }`}
                 >
-                  <div
-                    className={`h-10 w-full rounded-xl bg-gradient-to-l ${th.previewBg} p-2 flex items-end justify-between`}
-                  >
-                    <span className={`w-8 h-2 rounded-full ${th.previewAccent}`} />
-                    <span className={`text-[10px] font-black ${th.previewText}`}>
-                      عنوان
-                    </span>
-                  </div>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      deckMode === id ? "text-amber-300" : "text-slate-400"
+                    }`}
+                  />
                   <div>
-                    <div className="text-xs font-black text-white">{th.label}</div>
-                    <div className="text-[10px] text-slate-400">{th.desc}</div>
+                    <div className="text-xs font-black">{label}</div>
+                    <div className="text-[10px] text-slate-400">{desc}</div>
                   </div>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Fields Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              placeholder="المادة أو المجال"
-              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-xs text-white"
+              placeholder="المادة / المجال"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
             />
             <input
               type="text"
               value={grade}
               onChange={(e) => setGrade(e.target.value)}
-              placeholder="الصف أو المستوى (اختياري)"
-              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-xs text-white"
+              placeholder="الصف / المستوى"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
+            />
+            <input
+              type="text"
+              value={pageRange}
+              onChange={(e) => setPageRange(e.target.value)}
+              placeholder="نطاق الصفحات (اختياري: 1-6)"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-400"
+            />
+            <input
+              type="text"
+              value={brandName}
+              onChange={(e) => setBrandName(e.target.value)}
+              placeholder="اسمك / البراند على الشرائح"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-bold text-slate-400">عدد الشرائح:</span>
-            {[6, 8, 10, 12].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setSlideCount(n)}
-                className={`px-3 py-1 rounded-xl text-xs font-black border ${
-                  slideCount === n
-                    ? "bg-amber-500 text-slate-950 border-amber-400"
-                    : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
-                }`}
-              >
-                {n}
-              </button>
-            ))}
+          {/* Count, Density, Dialect */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <select
+              value={slideCount}
+              onChange={(e) => setSlideCount(Number(e.target.value))}
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
+            >
+              <option value={6}>6 شرائح (سريع)</option>
+              <option value={8}>8 شرائح (مثالي)</option>
+              <option value={10}>10 شرائح (شامل)</option>
+              <option value={12}>12 شريحة (موسّع)</option>
+              <option value={14}>14 شريحة (احترافي)</option>
+              <option value={16}>16 شريحة (درس كامل)</option>
+            </select>
 
-            <span className="text-[11px] font-bold text-slate-400 mr-2">الأسلوب:</span>
-            {(
-              [
-                ["msa", "فصحى أكاديمية"],
-                ["egyptian", "مصري مشوّق"],
-              ] as const
-            ).map(([d, lbl]) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDialect(d)}
-                className={`px-3 py-1 rounded-xl text-xs font-black border ${
-                  dialect === d
-                    ? "bg-sky-500 text-slate-950 border-sky-400"
-                    : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+            <select
+              value={density}
+              onChange={(e) =>
+                setDensity(e.target.value as "visual" | "balanced" | "detailed")
+              }
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
+            >
+              {DENSITY_OPTIONS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  كثافة النص: {d.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={dialect}
+              onChange={(e) => setDialect(e.target.value as "msa" | "egyptian")}
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
+            >
+              <option value="msa">الأسلوب: فصحى أكاديمية</option>
+              <option value="egyptian">الأسلوب: مصري مشوّق (للمذيع)</option>
+            </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-400">الخط:</span>
+          {/* Theme Picker (6 Luxury Themes) */}
+          <div>
+            <label className="text-xs font-bold text-slate-300 block mb-2">
+              ثيم العرض الفاخر (يتطبق فوراً على المعاينة و PPTX وكاروسيل)
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {DECK_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setThemeId(t.id)}
+                  className={`rounded-2xl p-2 border text-right transition ${
+                    themeId === t.id
+                      ? "border-amber-400 ring-2 ring-amber-400/40"
+                      : "border-[#2a3f66] opacity-85 hover:opacity-100"
+                  }`}
+                >
+                  <div
+                    className={`h-11 rounded-xl bg-gradient-to-br ${t.previewBg} p-2 flex flex-col justify-between mb-1.5`}
+                  >
+                    <div className={`w-6 h-1.5 rounded-full ${t.previewAccent}`} />
+                    <div className={`text-[9px] font-black ${t.previewText}`}>
+                      عنوان
+                    </div>
+                  </div>
+                  <div className="text-[11px] font-black text-white">{t.label}</div>
+                  <div className="text-[10px] text-slate-400">{t.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Fonts */}
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className="text-xs font-bold text-slate-300">الخط العربي:</span>
             {STUDIO_FONTS.map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setFontId(f.id)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-black border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                   fontId === f.id
-                    ? "bg-purple-500 text-white border-purple-400"
-                    : "bg-[#0b1120] text-slate-300 border-[#2a3f66]"
+                    ? "bg-amber-400 text-slate-950 border-amber-300"
+                    : "bg-[#0b1120] text-slate-300 border-[#2a3f66] hover:border-slate-500"
                 }`}
               >
                 {f.label}
@@ -486,157 +810,643 @@ export default function PdfToPptxPage() {
             type="text"
             value={focusNotes}
             onChange={(e) => setFocusNotes(e.target.value)}
-            placeholder="تعليمات إضافية اختيارية (مثال: ركّز على القوانين والمقارنات وأضف سؤالين في الآخر)..."
-            className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-xs text-white"
+            placeholder="تعليمات خاصة (اختياري): ركّز على التعاريف، أضف مقارنات أكثر، اجعل الأسئلة صعبة..."
+            className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3.5 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-400"
           />
 
           <button
             type="button"
-            onClick={handleGenerateDeck}
+            onClick={handleGenerate}
             disabled={generating || !pdfFile}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-xl disabled:opacity-50"
+            className="sm:self-start px-6 py-3 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
           >
             {generating ? (
               <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                جاري قراءة الـ PDF وتصميم العرض الفخم...
+                <Loader2 className="w-4 h-4 animate-spin" />
+                جاري قراءة الـ PDF وتصميم العرض الفاخر...
               </>
             ) : (
               <>
-                <Sparkles className="w-5 h-5" />
-                تحويل الـ PDF إلى باوربوينت مبهر الآن
+                <Sparkles className="w-4 h-4" />
+                حوّل الـ PDF لعرض باوربوينت استثنائي الآن
               </>
             )}
           </button>
         </section>
 
-        {/* Step 2: Interactive Deck Preview & Export */}
-        {slides.length > 0 && (
-          <section className="bg-[#111a2e] border border-amber-500/40 rounded-3xl p-5 flex flex-col gap-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="text-[11px] font-bold text-amber-300 mb-1">
-                  عنوان العرض ({slides.length} شريحة جاهزة):
+        {/* Step 2: Live 16:9 Preview + AI Editor + Multi-Export */}
+        {slides.length > 0 && currentSlide && (
+          <section className="flex flex-col gap-4">
+            {/* Deck Header & 3-in-1 Export Bar */}
+            <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 flex flex-col gap-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex-1">
+                  <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                    عنوان العرض ({slides.length} شريحة)
+                  </label>
+                  <input
+                    type="text"
+                    value={deckTitle}
+                    onChange={(e) => setDeckTitle(e.target.value)}
+                    className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-sm sm:text-base font-black text-white focus:outline-none focus:border-amber-400"
+                  />
+                  {deckSummary && (
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                      {deckSummary}
+                    </p>
+                  )}
                 </div>
-                <input
-                  type="text"
-                  value={deckTitle}
-                  onChange={(e) => setDeckTitle(e.target.value)}
-                  className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-sm font-black text-white"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleDownloadPptx}
-                  disabled={exportingPptx}
-                  className="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {exportingPptx ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4" />
-                  )}
-                  تحميل باوربوينت (.pptx)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOpenInStudio}
-                  disabled={savingStudio}
-                  className="px-4 py-2.5 rounded-2xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black text-xs flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {savingStudio ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Rocket className="w-4 h-4" />
-                  )}
-                  فتح في الاستوديو كفيديو
-                </button>
+
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    onClick={handleDownloadPptx}
+                    disabled={exportingPptx}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow disabled:opacity-60"
+                  >
+                    {exportingPptx ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    تنزيل PowerPoint (.pptx)
+                  </button>
+                  <button
+                    onClick={handleDownloadCarousel}
+                    disabled={exportingCarousel}
+                    className="px-4 py-2.5 rounded-xl bg-violet-500/20 border border-violet-400/50 text-violet-200 hover:bg-violet-500/30 font-black text-xs flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {exportingCarousel ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Images className="w-4 h-4" />
+                    )}
+                    كاروسيل PNG
+                  </button>
+                  <button
+                    onClick={handleOpenInStudio}
+                    disabled={savingStudio}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 font-black text-xs flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {savingStudio ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Rocket className="w-4 h-4" />
+                    )}
+                    افتحه كفيديو في الاستوديو
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Slide Preview Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {slides.map((sl, idx) => (
+            {/* Slide Strip */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-2">
+              {slides.map((s, idx) => (
                 <button
-                  key={sl.id}
+                  key={idx}
                   type="button"
                   onClick={() => setSelectedIdx(idx)}
-                  className={`rounded-2xl p-3 text-right border transition flex flex-col gap-1 bg-gradient-to-l ${
-                    activeTheme.previewBg
-                  } ${
+                  className={`shrink-0 w-36 rounded-2xl p-2.5 border text-right transition ${
                     selectedIdx === idx
-                      ? "border-amber-400 ring-2 ring-amber-400/40"
-                      : "border-[#2a3f66]"
+                      ? "bg-amber-500/15 border-amber-400 text-white"
+                      : "bg-[#111a2e] border-[#1e2d4a] text-slate-300 hover:border-slate-500"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className={`font-black ${activeTheme.previewText}`}>
-                      {idx + 1}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-black/30 text-white font-bold">
-                      {LAYOUT_NAMES[sl.layout] || sl.layout}
+                  <div className="flex items-center justify-between text-[10px] mb-1">
+                    <span className="font-black text-amber-300">#{idx + 1}</span>
+                    <span className="text-slate-400 truncate max-w-[85px]">
+                      {LAYOUT_NAMES[s.layout] || s.layout}
                     </span>
                   </div>
-                  <div
-                    className={`text-xs font-black line-clamp-2 ${
-                      activeTheme.id === "modern" ? "text-slate-900" : "text-white"
-                    }`}
-                  >
-                    {sl.title}
+                  <div className="text-xs font-bold line-clamp-2 leading-snug">
+                    {s.title}
                   </div>
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={addBlankSlide}
+                className="shrink-0 w-28 h-[74px] rounded-2xl border border-dashed border-[#2a3f66] hover:border-amber-400 text-slate-400 hover:text-amber-300 flex flex-col items-center justify-center gap-1 text-xs font-bold"
+              >
+                <Plus className="w-4 h-4" />
+                شريحة جديدة
+              </button>
             </div>
 
-            {/* Quick Inline Editor for Selected Slide */}
-            {activeSlide && (
-              <div className="rounded-2xl bg-[#0b1120] border border-[#2a3f66] p-4 flex flex-col gap-2.5">
-                <div className="text-xs font-black text-amber-300">
-                  تعديل سريع للشريحة {selectedIdx + 1} ({LAYOUT_NAMES[activeSlide.layout] || activeSlide.layout}):
+            {/* Main Workspace: Live 16:9 Preview + Editor */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Live 16:9 Slide Preview */}
+              <div className="lg:col-span-7 flex flex-col gap-3">
+                <div
+                  style={{
+                    backgroundColor: activeTheme.bgHex,
+                    color: activeTheme.inkHex,
+                    fontFamily: activeFont.canvasFont,
+                  }}
+                  className="aspect-video rounded-3xl border border-[#2a3f66] shadow-2xl p-5 sm:p-7 flex flex-col justify-between overflow-hidden relative"
+                >
+                  {/* Top Bar */}
+                  <div className="flex items-center justify-between text-[10px] sm:text-xs opacity-80">
+                    <span
+                      style={{ color: activeTheme.accentHex }}
+                      className="font-black"
+                    >
+                      {subject || brandName}
+                    </span>
+                    <span style={{ color: activeTheme.subHex }}>
+                      شريحة {selectedIdx + 1} / {slides.length}
+                    </span>
+                  </div>
+
+                  {/* Center Body by Layout */}
+                  <div className="my-auto py-2 flex flex-col gap-2.5 overflow-hidden">
+                    {currentSlide.layout === "cover" ? (
+                      <div className="text-center flex flex-col items-center gap-2">
+                        <span
+                          style={{ backgroundColor: activeTheme.accentHex }}
+                          className="w-16 h-1.5 rounded-full"
+                        />
+                        <h3 className="text-xl sm:text-3xl font-black leading-tight">
+                          {currentSlide.title}
+                        </h3>
+                        {currentSlide.subtitle && (
+                          <p
+                            style={{ color: activeTheme.subHex }}
+                            className="text-xs sm:text-sm font-semibold max-w-md"
+                          >
+                            {currentSlide.subtitle}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <h3 className="text-base sm:text-xl font-black leading-snug">
+                            {currentSlide.title}
+                          </h3>
+                          {currentSlide.subtitle && (
+                            <p
+                              style={{ color: activeTheme.subHex }}
+                              className="text-[11px] sm:text-xs mt-0.5"
+                            >
+                              {currentSlide.subtitle}
+                            </p>
+                          )}
+                        </div>
+
+                        {currentSlide.layout === "bullets" && (
+                          <ul className="flex flex-col gap-1.5 text-xs sm:text-sm">
+                            {((c.bullets as string[]) || []).slice(0, 5).map((b, bi) => (
+                              <li key={bi} className="flex items-start gap-2">
+                                <span
+                                  style={{ backgroundColor: activeTheme.accentHex }}
+                                  className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                                />
+                                <span>{b}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {currentSlide.layout === "compare" && (
+                          <div className="grid grid-cols-2 gap-2.5 text-[11px] sm:text-xs">
+                            <div
+                              style={{ backgroundColor: activeTheme.cardHex }}
+                              className="rounded-xl p-2.5"
+                            >
+                              <div
+                                style={{ color: activeTheme.accentHex }}
+                                className="font-black mb-1"
+                              >
+                                {String(c.leftTitle || "أولاً")}
+                              </div>
+                              {((c.leftItems as string[]) || []).slice(0, 3).map((x, i) => (
+                                <div key={i} className="opacity-90">
+                                  • {x}
+                                </div>
+                              ))}
+                            </div>
+                            <div
+                              style={{ backgroundColor: activeTheme.cardHex }}
+                              className="rounded-xl p-2.5"
+                            >
+                              <div
+                                style={{ color: activeTheme.accentHex }}
+                                className="font-black mb-1"
+                              >
+                                {String(c.rightTitle || "ثانياً")}
+                              </div>
+                              {((c.rightItems as string[]) || []).slice(0, 3).map((x, i) => (
+                                <div key={i} className="opacity-90">
+                                  • {x}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "stats" && (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {((c.stats as Array<{ value: string; label: string }>) || [])
+                              .slice(0, 3)
+                              .map((st, i) => (
+                                <div
+                                  key={i}
+                                  style={{ backgroundColor: activeTheme.cardHex }}
+                                  className="rounded-xl p-2.5 text-center"
+                                >
+                                  <div
+                                    style={{ color: activeTheme.accentHex }}
+                                    className="text-lg sm:text-xl font-black"
+                                  >
+                                    {st.value}
+                                  </div>
+                                  <div className="text-[10px] opacity-85">{st.label}</div>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "rule" && (
+                          <div
+                            style={{
+                              backgroundColor: activeTheme.cardHex,
+                              borderRightColor: activeTheme.accentHex,
+                            }}
+                            className="rounded-xl p-3 border-r-4"
+                          >
+                            <div className="text-xs sm:text-sm font-black">
+                              {String(c.rule || "")}
+                            </div>
+                            {Boolean(c.example) && (
+                              <div
+                                style={{ color: activeTheme.subHex }}
+                                className="text-[11px] mt-1"
+                              >
+                                مثال: {String(c.example)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "timeline" && (
+                          <div className="flex flex-col gap-1.5 text-[11px] sm:text-xs">
+                            {((c.steps as Array<{ year: string; text: string }>) || [])
+                              .slice(0, 4)
+                              .map((st, i) => (
+                                <div key={i} className="flex items-center gap-2">
+                                  <span
+                                    style={{ backgroundColor: activeTheme.accentHex }}
+                                    className="px-2 py-0.5 rounded-md text-slate-950 font-black text-[10px] shrink-0"
+                                  >
+                                    {st.year}
+                                  </span>
+                                  <span>{st.text}</span>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "mindmap" && (
+                          <div className="flex flex-col items-center gap-2">
+                            <span
+                              style={{ backgroundColor: activeTheme.accentHex }}
+                              className="px-3 py-1 rounded-full text-slate-950 font-black text-xs"
+                            >
+                              {String(c.centerTopic || currentSlide.title)}
+                            </span>
+                            <div className="grid grid-cols-2 gap-1.5 w-full text-[11px]">
+                              {((c.branches as string[]) || []).slice(0, 4).map((b, i) => (
+                                <div
+                                  key={i}
+                                  style={{ backgroundColor: activeTheme.cardHex }}
+                                  className="rounded-lg px-2.5 py-1.5 text-center font-bold"
+                                >
+                                  {b}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "table" && (
+                          <div className="overflow-hidden rounded-xl border border-slate-500/30 text-[10px] sm:text-[11px]">
+                            <table className="w-full text-right border-collapse">
+                              <tbody>
+                                {((c.tableRows as string[][]) || []).slice(0, 4).map((row, ri) => (
+                                  <tr
+                                    key={ri}
+                                    style={{
+                                      backgroundColor:
+                                        ri === 0 ? activeTheme.accentHex : activeTheme.cardHex,
+                                      color: ri === 0 ? "#0f172a" : activeTheme.inkHex,
+                                    }}
+                                  >
+                                    {row.slice(0, 4).map((cell, ci) => (
+                                      <td
+                                        key={ci}
+                                        className={`px-2 py-1 border border-slate-500/20 ${
+                                          ri === 0 ? "font-black" : ""
+                                        }`}
+                                      >
+                                        {cell}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "chart" && (
+                          <div className="flex items-end gap-2 h-24 pt-2">
+                            {((c.chartData as Array<{ label: string; value: number }>) || [])
+                              .slice(0, 5)
+                              .map((item, i) => {
+                                const maxVal = Math.max(
+                                  1,
+                                  ...((c.chartData as Array<{ value: number }>) || []).map(
+                                    (d) => Number(d.value) || 0
+                                  )
+                                );
+                                const pct = Math.max(12, Math.round(((Number(item.value) || 0) / maxVal) * 100));
+                                return (
+                                  <div
+                                    key={i}
+                                    className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                                  >
+                                    <span className="text-[10px] font-bold">{item.value}</span>
+                                    <div
+                                      style={{
+                                        height: `${pct}%`,
+                                        backgroundColor: activeTheme.accentHex,
+                                      }}
+                                      className="w-full rounded-t-md"
+                                    />
+                                    <span className="text-[9px] truncate max-w-full opacity-80">
+                                      {item.label}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "bilingual" && (
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            <div
+                              style={{ backgroundColor: activeTheme.cardHex }}
+                              className="rounded-xl p-2.5"
+                            >
+                              <div className="font-black">{String(c.arText || "")}</div>
+                              <div className="text-[10px] opacity-80 mt-0.5">
+                                {String(c.arNote || "")}
+                              </div>
+                            </div>
+                            <div
+                              style={{ backgroundColor: activeTheme.cardHex }}
+                              dir="ltr"
+                              className="rounded-xl p-2.5 text-left"
+                            >
+                              <div
+                                style={{ color: activeTheme.accentHex }}
+                                className="font-black"
+                              >
+                                {String(c.enText || "")}
+                              </div>
+                              <div className="text-[10px] opacity-80 mt-0.5">
+                                {String(c.enNote || "")}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "quiz" && (
+                          <div className="flex flex-col gap-1.5 text-xs">
+                            <div className="font-black">{String(c.quizQ || "")}</div>
+                            {((c.quizOpts as string[]) || []).slice(0, 4).map((opt, i) => (
+                              <div
+                                key={i}
+                                style={{ backgroundColor: activeTheme.cardHex }}
+                                className={`rounded-lg px-2.5 py-1 text-[11px] ${
+                                  Number(c.quizCorrect) === i
+                                    ? "ring-2 ring-emerald-400 font-black"
+                                    : ""
+                                }`}
+                              >
+                                {opt}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {currentSlide.layout === "endscreen" && (
+                          <div className="text-center py-4 flex flex-col items-center gap-2">
+                            <span
+                              style={{ backgroundColor: activeTheme.accentHex }}
+                              className="px-4 py-1 rounded-full text-slate-950 font-black text-xs"
+                            >
+                              {String(c.nextLabel || "شكراً للمتابعة")}
+                            </span>
+                            {Boolean(c.playlistLabel) && (
+                              <span className="text-xs opacity-85">
+                                {String(c.playlistLabel)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Footer Brand */}
+                  <div className="flex items-center justify-between text-[10px] opacity-70 pt-1">
+                    <span>{brandName}</span>
+                    <span>{grade}</span>
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  value={activeSlide.title}
-                  onChange={(e) =>
-                    setSlides((prev) =>
-                      prev.map((s, i) =>
-                        i === selectedIdx ? { ...s, title: e.target.value } : s
-                      )
-                    )
-                  }
-                  className="rounded-xl bg-[#111a2e] border border-[#2a3f66] px-3 py-2 text-xs font-bold text-white"
-                />
-                <input
-                  type="text"
-                  value={activeSlide.subtitle}
-                  onChange={(e) =>
-                    setSlides((prev) =>
-                      prev.map((s, i) =>
-                        i === selectedIdx ? { ...s, subtitle: e.target.value } : s
-                      )
-                    )
-                  }
-                  placeholder="العنوان الفرعي"
-                  className="rounded-xl bg-[#111a2e] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
-                />
-                <textarea
-                  rows={2}
-                  value={activeSlide.speaker_notes}
-                  onChange={(e) =>
-                    setSlides((prev) =>
-                      prev.map((s, i) =>
-                        i === selectedIdx
-                          ? { ...s, speaker_notes: e.target.value }
-                          : s
-                      )
-                    )
-                  }
-                  placeholder="ملاحظات المتحدث / الشرح"
-                  className="rounded-xl bg-[#111a2e] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
-                />
+
+                {/* Slide Controls & AI Magic Bar */}
+                <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => moveSlide(-1)}
+                        disabled={selectedIdx === 0}
+                        className="p-1.5 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-slate-200 disabled:opacity-40"
+                        title="تحريك لليمين"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveSlide(1)}
+                        disabled={selectedIdx === slides.length - 1}
+                        className="p-1.5 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-slate-200 disabled:opacity-40"
+                        title="تحريك لليسار"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={duplicateSlide}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-slate-200 text-xs font-bold flex items-center gap-1"
+                      >
+                        <Copy className="w-3.5 h-3.5" /> نسخ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={deleteSlide}
+                        disabled={slides.length <= 1}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1 disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> حذف
+                      </button>
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-400">
+                      أوامر AI السريعة للشريحة #{selectedIdx + 1}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: "shorten", label: "اختصرها" },
+                        { id: "expand", label: "وسّع الشرح" },
+                        { id: "compare", label: "→ مقارنة" },
+                        { id: "mindmap", label: "→ خريطة ذهنية" },
+                        { id: "table", label: "→ جدول" },
+                        { id: "quiz", label: "→ سؤال تفاعلي" },
+                      ] as const
+                    ).map((btn) => (
+                      <button
+                        key={btn.id}
+                        type="button"
+                        disabled={rewriting !== null}
+                        onClick={() => handleAiRewrite(btn.id)}
+                        className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 text-[11px] font-black flex items-center gap-1 disabled:opacity-50"
+                      >
+                        {rewriting === btn.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Wand2 className="w-3 h-3" />
+                        )}
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            )}
+
+              {/* Inline Slide Content Editor */}
+              <div className="lg:col-span-5 bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-amber-400">
+                    تعديل شريحة #{selectedIdx + 1}
+                  </span>
+                  <select
+                    value={currentSlide.layout}
+                    onChange={(e) =>
+                      updateSelected({
+                        layout: e.target.value as CanvasSlide["layout"],
+                      })
+                    }
+                    className="rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1 text-[11px] text-white font-bold"
+                  >
+                    {ALL_LAYOUTS.map((l) => (
+                      <option key={l} value={l}>
+                        {LAYOUT_NAMES[l]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <input
+                  type="text"
+                  value={currentSlide.title}
+                  onChange={(e) => updateSelected({ title: e.target.value })}
+                  placeholder="عنوان الشريحة"
+                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs sm:text-sm font-bold text-white"
+                />
+                <input
+                  type="text"
+                  value={currentSlide.subtitle}
+                  onChange={(e) => updateSelected({ subtitle: e.target.value })}
+                  placeholder="عنوان فرعي"
+                  className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
+                />
+
+                {currentSlide.layout === "bullets" && (
+                  <textarea
+                    rows={4}
+                    value={((c.bullets as string[]) || []).join("\n")}
+                    onChange={(e) =>
+                      updateSelectedContent({
+                        bullets: e.target.value
+                          .split("\n")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    placeholder="اكتب كل نقطة في سطر منفصل..."
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-100 leading-relaxed"
+                  />
+                )}
+
+                {currentSlide.layout === "rule" && (
+                  <>
+                    <textarea
+                      rows={2}
+                      value={String(c.rule || "")}
+                      onChange={(e) =>
+                        updateSelectedContent({ rule: e.target.value })
+                      }
+                      placeholder="نص القاعدة أو القانون"
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-100"
+                    />
+                    <input
+                      type="text"
+                      value={String(c.example || "")}
+                      onChange={(e) =>
+                        updateSelectedContent({ example: e.target.value })
+                      }
+                      placeholder="مثال تطبيقي"
+                      className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
+                    />
+                  </>
+                )}
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                    ملاحظات المذيع (تظهر في PowerPoint Presenter View + صوت الفيديو)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={currentSlide.speaker_notes || ""}
+                    onChange={(e) =>
+                      updateSelected({ speaker_notes: e.target.value })
+                    }
+                    placeholder="اكتب نص الشرح اللي هتقوله في هذه الشريحة..."
+                    className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200 leading-relaxed"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400 font-bold">مدة الشريحة (ثانية):</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={25}
+                    value={currentSlide.duration || 6}
+                    onChange={(e) =>
+                      updateSelected({ duration: Number(e.target.value) || 6 })
+                    }
+                    className="w-20 rounded-lg bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1 text-center font-bold text-white"
+                  />
+                </div>
+              </div>
+            </div>
           </section>
         )}
       </main>

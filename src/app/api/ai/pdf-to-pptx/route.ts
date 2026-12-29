@@ -8,6 +8,90 @@ const CANDIDATE_MODELS = [
 
 export const maxDuration = 60;
 
+const VALID_LAYOUTS = new Set([
+  "cover",
+  "bullets",
+  "compare",
+  "timeline",
+  "rule",
+  "stats",
+  "chart",
+  "table",
+  "mindmap",
+  "bilingual",
+  "quiz",
+  "endscreen",
+]);
+
+function normalizeSlide(raw: Record<string, unknown>, idx: number) {
+  const layoutStr = String(raw?.layout || (idx === 0 ? "cover" : "bullets"));
+  const layout = VALID_LAYOUTS.has(layoutStr)
+    ? layoutStr
+    : idx === 0
+    ? "cover"
+    : "bullets";
+  const content =
+    raw?.content && typeof raw.content === "object"
+      ? (raw.content as Record<string, unknown>)
+      : {};
+  return {
+    layout,
+    duration: Math.min(18, Math.max(4, Number(raw?.duration) || (idx === 0 ? 5 : 7))),
+    title: String(raw?.title || (idx === 0 ? "غلاف العرض" : `شريحة ${idx + 1}`)),
+    subtitle: String(raw?.subtitle || ""),
+    icon: String(raw?.icon || (idx === 0 ? "sparkles" : "bulb")),
+    speaker_notes: String(raw?.speaker_notes || ""),
+    content,
+  };
+}
+
+async function callGeminiJSON(
+  apiKey: string,
+  parts: Array<Record<string, unknown>>,
+  temperature = 0.45
+): Promise<{ parsed: Record<string, unknown>; model: string }> {
+  let lastErr = "تعذر الاتصال بنموذج الذكاء الاصطناعي.";
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              temperature,
+              responseMimeType: "application/json",
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        lastErr = errJson?.error?.message || `HTTP ${res.status} from ${model}`;
+        continue;
+      }
+
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const cleaned = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/```\s*$/, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      if (parsed && typeof parsed === "object") {
+        return { parsed, model };
+      }
+    } catch (e: unknown) {
+      lastErr = e instanceof Error ? e.message : lastErr;
+      continue;
+    }
+  }
+  throw new Error(lastErr);
+}
+
 export async function POST(req: Request) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -19,14 +103,91 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
+    const action = String(body?.action || "generate");
+
+    // ─── Mode 2: Per-Slide AI Magic Rewrite / Transform ───
+    if (action === "rewrite") {
+      const {
+        slide,
+        instruction = "shorten",
+        dialect = "msa",
+        subject = "عام",
+      } = body as {
+        slide?: Record<string, unknown>;
+        instruction?: "shorten" | "expand" | "compare" | "mindmap" | "table" | "quiz";
+        dialect?: "egyptian" | "msa";
+        subject?: string;
+      };
+
+      if (!slide) {
+        return NextResponse.json(
+          { error: "لم يتم إرسال بيانات الشريحة." },
+          { status: 400 }
+        );
+      }
+
+      const instructionMap: Record<string, string> = {
+        shorten:
+          "اختصر هذه الشريحة واجعل عنوانها ونقاطها مركزة جداً ومناسبة للعرض البصري السريع، مع الحفاظ على كل الحقائق الأساسية.",
+        expand:
+          "وسّع محتوى هذه الشريحة بأمثلة تطبيقية واضحة وملاحظات شرح غنية ومفيدة للمذاكرة.",
+        compare:
+          "حوّل محتوى هذه الشريحة إلى قالب \"compare\" (مقارنة عمودين واضحين: leftTitle/leftItems و rightTitle/rightItems).",
+        mindmap:
+          "حوّل محتوى هذه الشريحة إلى قالب \"mindmap\" (خريطة ذهنية: centerTopic و branches من 4 فروع قصيرة وواضحة).",
+        table:
+          "حوّل محتوى هذه الشريحة إلى قالب \"table\" (جدول مقارنات أنيق: tableRows حيث الصف الأول هو العناوين و3 صفوف بيانات على الأقل).",
+        quiz:
+          "حوّل محتوى هذه الشريحة إلى قالب \"quiz\" (سؤال اختيار من متعدد ذكي وواقعي: quizQ و quizOpts من 3 أو 4 خيارات و quizCorrect).",
+      };
+
+      const toneNote =
+        dialect === "egyptian"
+          ? "ملاحظات الشرح (speaker_notes) تكون باللهجة المصرية التعليمية المشوقة."
+          : "جميع النصوص وملاحظات الشرح باللغة العربية الفصحى الأكاديمية الأنيقة.";
+
+      const rewritePrompt = `أنت مصمم عروض باوربوينت عالمي.
+المادة: "${subject}".
+المهمة: ${instructionMap[instruction] || instructionMap.shorten}
+${toneNote}
+
+الشريحة الحالية (JSON):
+${JSON.stringify(slide, null, 2)}
+
+أرجع JSON صالح فقط لكائن الشريحة المحدّث بهذا الشكل (بدون markdown):
+{
+  "layout": "...",
+  "duration": 7,
+  "title": "...",
+  "subtitle": "...",
+  "icon": "bulb",
+  "speaker_notes": "...",
+  "content": {}
+}`;
+
+      const { parsed, model } = await callGeminiJSON(
+        apiKey,
+        [{ text: rewritePrompt }],
+        0.4
+      );
+      return NextResponse.json({
+        slide: normalizeSlide(parsed, 1),
+        model,
+      });
+    }
+
+    // ─── Mode 1: Full Multimodal PDF -> PowerPoint Generation ───
     const {
       pdfBase64 = "",
       fileName = "document.pdf",
-      slideCount = 8,
+      slideCount = 10,
       dialect = "msa",
       subject = "عام",
       grade = "",
       focusNotes = "",
+      pageRange = "",
+      deckMode = "lesson",
+      density = "balanced",
     } = body as {
       pdfBase64?: string;
       fileName?: string;
@@ -35,6 +196,9 @@ export async function POST(req: Request) {
       subject?: string;
       grade?: string;
       focusNotes?: string;
+      pageRange?: string;
+      deckMode?: "lesson" | "revision" | "exec" | "quiz";
+      density?: "visual" | "balanced" | "detailed";
     };
 
     if (!pdfBase64 || pdfBase64.length < 100) {
@@ -44,46 +208,73 @@ export async function POST(req: Request) {
       );
     }
 
-    const targetCount = Math.min(12, Math.max(5, Number(slideCount) || 8));
+    const targetCount = Math.min(16, Math.max(5, Number(slideCount) || 10));
+
     const toneInstruction =
       dialect === "egyptian"
         ? "اكتب ملاحظات الشرح (speaker_notes) بلهجة مصرية تعليمية مشوّقة وبسيطة زي أشهر مدرسي اليوتيوب، بينما العناوين والنقاط تكون عربية واضحة ومختصرة."
         : "اكتب جميع الشرائح وملاحظات الشرح بلغة عربية فصحى أكاديمية أنيقة ومباشرة ومختصرة.";
 
-    const prompt = `أنت مصمم عروض باوربوينت عالمي وخبير مناهج عربية.
-اقرأ ملف الـ PDF المرفق بالكامل ("${fileName}") وحوّله إلى عرض باوربوينت احترافي استثنائي ومبهر بصرياً مكوّن من **${targetCount} شرائح بالضبط**.
+    const modeMap: Record<string, string> = {
+      lesson:
+        "حصة شرح متكاملة: غلاف جذاب، ثم تمهيد ومفاهيم، ثم مقارنات/خرائط ذهنية/خط زمني، ثم قاعدة ذهبية أو إحصائيات، وتُختتم بسؤال تفاعلي ثم شريحة ختامية.",
+      revision:
+        "مراجعة ليلة الامتحان المركزة: ركّز على أهم النقاط الساخنة، المقارنات، الجداول، التواريخ/القوانين، وأكثر الأسئلة المتوقعة في الامتحان.",
+      exec:
+        "عرض تنفيذي احترافي: أسلوب مختصر حاسم بأرقام وإحصائيات بارزة ورسوم بيانية وجداول قرارات واضحة.",
+      quiz:
+        "عرض تدريبات وتقييم: بعد الغلاف وملخص سريع، اجعل معظم الشرائح أسئلة تفاعلية (quiz) متدرجة الصعوبة مع تفسير الإجابة في speaker_notes.",
+    };
+
+    const densityMap: Record<string, string> = {
+      visual:
+        "كثافة بصرية خفيفة جداً: عناوين قصيرة حاسمة ونقاط لا تتعدى 6-9 كلمات للنقطة الواحدة.",
+      balanced:
+        "كثافة متوازنة: عنوان واضح + 3 إلى 4 نقاط مركزة (10-14 كلمة للنقطة).",
+      detailed:
+        "كثافة تفصيلية للمذاكرة: احتفظ بالتعريفات والأمثلة والتواريخ الدقيقة داخل الشريحة مع تنظيمها بوضوح داخل القالب.",
+    };
+
+    const prompt = `أنت مصمم عروض باوربوينت عالمي وخبير مناهج عربية (بمستوى Gamma و Beautiful.ai).
+اقرأ ملف الـ PDF المرفق ("${fileName}") وحوّله إلى عرض باوربوينت احترافي استثنائي ومبهر بصرياً مكوّن من **${targetCount} شرائح بالضبط**.
+${pageRange?.trim() ? `**هام جداً — النطاق المطلوب فقط:** ركّز على الصفحات/القسم: "${pageRange.trim()}".` : ""}
 ${subject ? `المادة / المجال: "${subject}".` : ""}
 ${grade ? `المستوى / الصف: "${grade}".` : ""}
-${focusNotes ? `تعليمات خاصة من المستخدم: "${focusNotes}".` : ""}
+هدف العرض: ${modeMap[deckMode] || modeMap.lesson}
+${densityMap[density] || densityMap.balanced}
+${focusNotes?.trim() ? `تعليمات خاصة من المستخدم: "${focusNotes.trim()}".` : ""}
 ${toneInstruction}
 
 قواعد التصميم الإلزامية (ممنوع التكرار الممل):
 1. الشريحة الأولى دائماً "cover".
-2. نوّع بذكاء بين القوالب التالية حسب طبيعة المحتوى في الـ PDF:
+2. ممنوع وضع شريحتين متتاليتين من نفس القالب "bullets". نوّع بذكاء بين الـ 12 قالب التالية:
    - "cover": غلاف فخم (content: {})
-   - "bullets": نقاط مركزة (3 إلى 4 نقاط قصيرة فقط، content: { "bullets": ["...", "..."] })
+   - "bullets": نقاط مركزة (content: { "bullets": ["...", "..."] })
    - "compare": مقارنة عمودين (content: { "leftTitle": "...", "leftItems": ["..."], "rightTitle": "...", "rightItems": ["..."] })
    - "timeline": خط زمني أو خطوات مرتبة (content: { "steps": [{ "year": "...", "text": "..." }] })
    - "rule": قاعدة ذهبية أو قانون علمي أو معادلة (content: { "rule": "...", "example": "..." })
    - "stats": أرقام وإحصائيات بارزة (content: { "stats": [{ "value": "...", "label": "..." }] })
-   - "chart": رسم بياني من الأرقام الموجودة بالملف إن وجدت (content: { "chartType": "bar", "chartData": [{ "label": "...", "value": 80 }] })
+   - "chart": رسم بياني من الأرقام الموجودة بالملف (content: { "chartType": "bar", "chartData": [{ "label": "...", "value": 80 }] })
    - "table": جدول مقارنات أنيق (content: { "tableRows": [["وجه المقارنة","أ","ب"],["...","...","..."]] })
    - "mindmap": خريطة ذهنية للأفكار الرئيسية (content: { "centerTopic": "...", "branches": ["...","...","...","..."] })
-   - "bilingual": مصطلحات عربي + English لو المحتوى فيه مصطلحات إنجليزية (content: { "arText": "...", "arNote": "...", "enText": "...", "enNote": "..." })
-   - "quiz": سؤال اختيار من متعدد للتفاعل في نهاية العرض (content: { "quizQ": "...", "quizOpts": ["...","...","..."], "quizCorrect": 0 })
+   - "bilingual": مصطلحات عربي + English (content: { "arText": "...", "arNote": "...", "enText": "...", "enNote": "..." })
+   - "quiz": سؤال اختيار من متعدد للتفاعل (content: { "quizQ": "...", "quizOpts": ["...","...","..."], "quizCorrect": 0 })
    - "endscreen": شريحة ختامية أنيقة (content: { "nextLabel": "...", "playlistLabel": "..." })
-3. اجعل كل شريحة خفيفة ومقروءة بصرياً (عنوان جذاب قصير + نقاط مركزة دون حشو نصوص طويلة).
-4. استخرج فقط الحقائق والأرقام والمعلومات الموجودة فعلياً في ملف الـ PDF.
+3. اختر أيقونة مناسبة لكل شريحة في حقل "icon" من القائمة: globe, compass, book, bulb, target, trophy, star, bolt, chart, map, scale, clock, flame, shield, sparkles.
+4. أضف ملاحظات شرح (speaker_notes) قوية ومفيدة لكل شريحة لتظهر في وضع المذيع (Presenter View) في PowerPoint وتُستخدم كسكريبت صوتي داخل الاستوديو.
+5. استخرج فقط الحقائق والأرقام والمعلومات الموجودة فعلياً في ملف الـ PDF.
 
 أرجع JSON صالح فقط (بدون أي markdown أو نص خارج الـ JSON) بهذا الشكل:
 {
   "deckTitle": "عنوان احترافي للعرض مستخرج من الـ PDF",
+  "summary": "ملخص ذكي من جملتين لمحتوى الملف",
   "slides": [
     {
       "layout": "cover",
       "duration": 5,
       "title": "...",
       "subtitle": "...",
+      "icon": "sparkles",
       "speaker_notes": "...",
       "content": {}
     }
@@ -94,65 +285,38 @@ ${toneInstruction}
       ? pdfBase64.split(",")[1]
       : pdfBase64;
 
-    let lastErr = "تعذر تحليل ملف الـ PDF.";
-    for (const model of CANDIDATE_MODELS) {
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: prompt },
-                    {
-                      inline_data: {
-                        mime_type: "application/pdf",
-                        data: cleanBase64,
-                      },
-                    },
-                  ],
-                },
-              ],
-              generationConfig: {
-                temperature: 0.45,
-                responseMimeType: "application/json",
-              },
-            }),
-          }
-        );
+    const { parsed, model } = await callGeminiJSON(
+      apiKey,
+      [
+        { text: prompt },
+        {
+          inline_data: {
+            mime_type: "application/pdf",
+            data: cleanBase64,
+          },
+        },
+      ],
+      0.45
+    );
 
-        if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}));
-          lastErr =
-            errJson?.error?.message || `HTTP ${res.status} from ${model}`;
-          continue;
-        }
-
-        const data = await res.json();
-        const rawText =
-          data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const cleaned = rawText
-          .replace(/^```json\s*/i, "")
-          .replace(/```\s*$/, "")
-          .trim();
-        const parsed = JSON.parse(cleaned);
-        if (Array.isArray(parsed?.slides) && parsed.slides.length > 0) {
-          return NextResponse.json({
-            deckTitle: String(parsed.deckTitle || fileName.replace(/\.pdf$/i, "")),
-            slides: parsed.slides,
-            model,
-          });
-        }
-      } catch (e: unknown) {
-        lastErr = e instanceof Error ? e.message : lastErr;
-        continue;
-      }
+    const rawSlides = Array.isArray(parsed?.slides) ? parsed.slides : [];
+    if (rawSlides.length === 0) {
+      return NextResponse.json(
+        { error: "لم يتم استخراج شرائح من ملف الـ PDF. جرّب تحديد عدد شرائح أقل." },
+        { status: 500 }
+      );
     }
 
-    return NextResponse.json({ error: lastErr }, { status: 500 });
+    const slides = rawSlides.map((s, idx) =>
+      normalizeSlide((s || {}) as Record<string, unknown>, idx)
+    );
+
+    return NextResponse.json({
+      deckTitle: String(parsed.deckTitle || fileName.replace(/\.pdf$/i, "")),
+      summary: String(parsed.summary || ""),
+      slides,
+      model,
+    });
   } catch (err: unknown) {
     return NextResponse.json(
       {
