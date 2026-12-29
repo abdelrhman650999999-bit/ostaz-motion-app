@@ -202,6 +202,7 @@ export default function PdfToPptxPage() {
   const [slides, setSlides] = useState<DeckSlide[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [presenterOpen, setPresenterOpen] = useState(false);
+  const presenterTouchXRef = useRef<number | null>(null);
   const [showPresenterNotes, setShowPresenterNotes] = useState(true);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
 
@@ -685,6 +686,29 @@ export default function PdfToPptxPage() {
       const next = [...prev];
       next.splice(selectedIdx + 1, 0, copy);
       return next;
+    });
+    setSelectedIdx(selectedIdx + 1);
+  }
+
+  function addBlankSlide() {
+    const fresh: DeckSlide = {
+      id: `pdf-new-${Date.now()}`,
+      order_index: selectedIdx + 1,
+      layout: "bullets",
+      duration: 6,
+      title: "شريحة جديدة",
+      subtitle: "نقطة إضافية أو واجب منزلي",
+      icon: "bulb",
+      speaker_notes: "اشرح النقاط الإضافية هنا.",
+      content: {
+        customIcon: "bulb",
+        bullets: ["النقطة الأولى", "النقطة الثانية", "النقطة الثالثة"],
+      },
+    };
+    setSlides((prev) => {
+      const next = [...prev];
+      next.splice(selectedIdx + 1, 0, fresh);
+      return next.map((s, idx) => ({ ...s, order_index: idx }));
     });
     setSelectedIdx(selectedIdx + 1);
   }
@@ -1556,6 +1580,14 @@ export default function PdfToPptxPage() {
                       </button>
                       <button
                         type="button"
+                        onClick={addBlankSlide}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-black flex items-center gap-1"
+                        title="إضافة شريحة جديدة بعد الحالية"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> شريحة
+                      </button>
+                      <button
+                        type="button"
                         onClick={deleteSlide}
                         disabled={slides.length <= 1}
                         className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1 disabled:opacity-40"
@@ -2037,7 +2069,24 @@ export default function PdfToPptxPage() {
       </main>
 
       {presenterOpen && currentSlide && (
-        <div className="fixed inset-0 z-50 bg-[#050811] flex flex-col justify-between p-3 sm:p-6">
+        <div
+          onTouchStart={(e) => {
+            presenterTouchXRef.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            if (presenterTouchXRef.current === null) return;
+            const endX = e.changedTouches[0]?.clientX ?? presenterTouchXRef.current;
+            const dx = endX - presenterTouchXRef.current;
+            presenterTouchXRef.current = null;
+            if (Math.abs(dx) < 48) return;
+            if (dx > 0) {
+              setSelectedIdx((i) => Math.min(slides.length - 1, i + 1));
+            } else {
+              setSelectedIdx((i) => Math.max(0, i - 1));
+            }
+          }}
+          className="fixed inset-0 z-50 bg-[#050811] flex flex-col justify-between p-3 sm:p-6"
+        >
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <span className="font-black text-amber-300">
