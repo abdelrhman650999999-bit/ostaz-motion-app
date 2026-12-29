@@ -376,7 +376,7 @@ export default function DashboardPage() {
               title="كشف الفصل وتقارير أولياء الأمور"
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">كشف الفصل</span>
+              <span>كشف الفصل</span>
             </Link>
             <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-extrabold flex items-center gap-1">
               <Crown className="w-3.5 h-3.5" />

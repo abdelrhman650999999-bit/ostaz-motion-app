@@ -955,6 +955,76 @@ export default function WhiteboardCanvas({
           ctx.fillText(centerTopic, cx, cy + 14, hubW - 36);
           ctx.restore();
         }
+      } else if (slide.layout === "bilingual") {
+        // Day 34: Bilingual Arabic (RTL right) + English (LTR left) Split Slide
+        const arText = formatScientificText(String(slide.content?.arText || "الشرح بالعربية"));
+        const enText = String(slide.content?.enText || "English Explanation");
+        const arNote = formatScientificText(String(slide.content?.arNote || ""));
+        const enNote = String(slide.content?.enNote || "");
+        const colW = (contentW - 44) / 2;
+        const cardH = aspect === "9:16" ? 640 : 480;
+
+        // Arabic Card (Right)
+        const p1 = clamp01((p - 0.25) / 0.3);
+        if (p1 > 0) {
+          const rx = W - padX - colW;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(p1);
+          roundRect(ctx, rx, bodyTop + 20, colW, cardH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.accent;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          ctx.fillStyle = pal.accent;
+          ctx.font = `900 32px ${fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.direction = "rtl";
+          ctx.fillText("العربية 🇪🇬", rx + colW / 2, bodyTop + 88);
+
+          ctx.fillStyle = pal.ink;
+          ctx.font = `900 ${aspect === "9:16" ? 42 : 46}px ${fontFamily}`;
+          ctx.fillText(arText, rx + colW / 2, bodyTop + cardH * 0.45, colW - 50);
+
+          if (arNote) {
+            ctx.fillStyle = pal.subInk;
+            ctx.font = `700 ${aspect === "9:16" ? 30 : 32}px ${fontFamily}`;
+            ctx.fillText(arNote, rx + colW / 2, bodyTop + cardH * 0.72, colW - 50);
+          }
+          ctx.restore();
+        }
+
+        // English Card (Left, LTR)
+        const p2 = clamp01((p - 0.52) / 0.32);
+        if (p2 > 0) {
+          const lx = padX;
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(p2);
+          roundRect(ctx, lx, bodyTop + 20, colW, cardH, 28);
+          ctx.fillStyle = pal.cardBg;
+          ctx.fill();
+          ctx.strokeStyle = pal.accent2;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          ctx.fillStyle = pal.accent2;
+          ctx.font = `900 32px ${fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.direction = "ltr";
+          ctx.fillText("English 🇬🇧", lx + colW / 2, bodyTop + 88);
+
+          ctx.fillStyle = pal.ink;
+          ctx.font = `900 ${aspect === "9:16" ? 40 : 44}px sans-serif`;
+          ctx.fillText(enText, lx + colW / 2, bodyTop + cardH * 0.45, colW - 50);
+
+          if (enNote) {
+            ctx.fillStyle = pal.subInk;
+            ctx.font = `700 ${aspect === "9:16" ? 28 : 30}px sans-serif`;
+            ctx.fillText(enNote, lx + colW / 2, bodyTop + cardH * 0.72, colW - 50);
+          }
+          ctx.restore();
+        }
       } else if (slide.layout === "stats") {
         const stats = Array.isArray(slide.content?.stats)
           ? (slide.content.stats as Array<{ value: string; label: string }>)

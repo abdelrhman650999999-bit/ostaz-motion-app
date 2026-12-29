@@ -22,6 +22,13 @@ import {
   removeFromMediaLibrary,
   saveToMediaLibrary,
 } from "@/lib/mediaLibrary";
+import {
+  BrandProfilePreset,
+  deleteBrandProfile,
+  loadBrandProfiles,
+  saveBrandProfile,
+} from "@/lib/brandProfiles";
+import { renderThumbnailPNG } from "@/lib/thumbnailExport";
 import VoiceRecorderBar from "@/components/VoiceRecorderBar";
 import { ICON_CATALOG } from "@/lib/strokeIcons";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
@@ -65,6 +72,12 @@ import {
   Subtitles,
   Clapperboard,
   FolderOpen,
+  Image as ThumbIcon,
+  Youtube,
+  Mic2,
+  Languages,
+  UserPlus,
+  ClipboardCopy,
 } from "lucide-react";
 
 const LAYOUT_LABELS: Record<string, string> = {
@@ -74,6 +87,7 @@ const LAYOUT_LABELS: Record<string, string> = {
   timeline: "خطوات / تسلسل",
   rule: "قاعدة / قانون",
   mindmap: "خريطة ذهنية",
+  bilingual: "عربي + English",
   stats: "حقائق وأرقام",
   quiz: "سؤال تفاعلي",
 };
@@ -155,6 +169,23 @@ export default function StudioPage() {
   const [exportQuality, setExportQuality] = useState<"1080p" | "720p">("1080p");
   const [previewingIntro, setPreviewingIntro] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  // Day 31: Multi-Client Brand Profiles
+  const [brandProfiles, setBrandProfiles] = useState<BrandProfilePreset[]>([]);
+  const [newBrandInput, setNewBrandInput] = useState("");
+  // Day 32: YouTube/Reels Thumbnail Generator
+  const [thumbLoading, setThumbLoading] = useState(false);
+  const [thumbPreview, setThumbPreview] = useState<{ mode: "youtube" | "reels"; url: string } | null>(null);
+  // Day 33: Studio Voice Enhancer (Web Audio API)
+  const [enhanceVoice, setEnhanceVoice] = useState(true);
+  // Day 35: AI YouTube SEO Pack
+  const [seoLoading, setSeoLoading] = useState(false);
+  const [seoPack, setSeoPack] = useState<{
+    ytTitle: string;
+    description: string;
+    hashtags: string[];
+    reelHook: string;
+    chaptersText: string;
+  } | null>(null);
   const [voiceMap, setVoiceMap] = useState<Record<string, string>>({});
 
   const [slides, setSlides] = useState<CanvasSlide[]>([]);
@@ -227,6 +258,7 @@ export default function StudioPage() {
       setShowSubtitles(ds.showSubtitles);
       setEnableBumpers(ds.enableBumpers);
       setMediaLibrary(loadMediaLibrary());
+      setBrandProfiles(loadBrandProfiles());
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user?.id) {
         const { data: prof } = await supabase
@@ -510,7 +542,28 @@ export default function StudioPage() {
             const decoded = await exportAudioCtx.decodeAudioData(arr);
             voiceSource = exportAudioCtx.createBufferSource();
             voiceSource.buffer = decoded;
-            voiceSource.connect(audioDest);
+            if (enhanceVoice) {
+              const hp = exportAudioCtx.createBiquadFilter();
+              hp.type = "highpass";
+              hp.frequency.value = 85;
+              const presence = exportAudioCtx.createBiquadFilter();
+              presence.type = "peaking";
+              presence.frequency.value = 3200;
+              presence.Q.value = 1.1;
+              presence.gain.value = 3.5;
+              const comp = exportAudioCtx.createDynamicsCompressor();
+              comp.threshold.value = -20;
+              comp.knee.value = 18;
+              comp.ratio.value = 4;
+              comp.attack.value = 0.006;
+              comp.release.value = 0.16;
+              voiceSource.connect(hp);
+              hp.connect(presence);
+              presence.connect(comp);
+              comp.connect(audioDest);
+            } else {
+              voiceSource.connect(audioDest);
+            }
             voiceSource.start();
           } catch {
             // Continue silently if audio decode fails
@@ -869,6 +922,109 @@ export default function StudioPage() {
       });
     } finally {
       setExamLoading(false);
+    }
+  }
+
+  // Day 31: Save & Apply Multi-Client Brand Profile Preset
+  function handleSaveBrandPreset() {
+    const clean = (newBrandInput || teacherBrand).trim();
+    if (!clean) return;
+    const next = saveBrandProfile({
+      brandName: clean,
+      fontId,
+      paletteId,
+      surface,
+    });
+    setBrandProfiles(next);
+    setTeacherBrand(clean);
+    setNewBrandInput("");
+    setStatusMsg({ text: `تم حفظ هوية «${clean}» في بروفايلات المصنع!` });
+    setTimeout(() => setStatusMsg(null), 2600);
+  }
+
+  function applyBrandPreset(bp: BrandProfilePreset) {
+    setTeacherBrand(bp.brandName);
+    setSurface(bp.surface || "whiteboard");
+    patchLessonSettings({ surface: bp.surface || "whiteboard" });
+    updateDeckStyle({ fontId: bp.fontId, paletteId: bp.paletteId });
+    setStatusMsg({ text: `تم التبديل لهوية «${bp.brandName}» بالكامل!` });
+    setTimeout(() => setStatusMsg(null), 2400);
+  }
+
+  // Day 32: Generate YouTube (1280x720) or Reels (1080x1920) Thumbnail PNG
+  async function handleGenerateThumbnail(mode: "youtube" | "reels") {
+    setThumbLoading(true);
+    try {
+      const firstImg =
+        slides.find((s) => typeof s.content?.imageDataUrl === "string" && s.content.imageDataUrl)
+          ?.content?.imageDataUrl as string | undefined;
+      const url = await renderThumbnailPNG({
+        mode,
+        title: lessonTitle,
+        subject,
+        grade,
+        brandName: teacherBrand,
+        fontId,
+        paletteId,
+        imageDataUrl: firstImg,
+      });
+      if (url) {
+        setThumbPreview({ mode, url });
+        setStatusMsg({
+          text: mode === "youtube" ? "تم تصميم صورة مصغرة يوتيوب (1280×720)!" : "تم تصميم غلاف ريلز (1080×1920)!",
+        });
+      }
+    } catch {
+      setStatusMsg({ text: "تعذر توليد الصورة المصغرة.", isError: true });
+    } finally {
+      setThumbLoading(false);
+    }
+  }
+
+  // Day 35: Generate AI YouTube SEO Pack (Title + Description + Chapters + Hashtags)
+  async function handleGenerateSeoPack() {
+    setSeoLoading(true);
+    setStatusMsg({ text: "جاري تجهيز باقة يوتيوب (عنوان + وصف + فصول + هاشتاجات)..." });
+    try {
+      let elapsed = enableBumpers ? 2 : 0;
+      const chapters = slides.map((s, idx) => {
+        const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
+        const ss = String(Math.floor(elapsed % 60)).padStart(2, "0");
+        elapsed += Math.max(2, Number(s.duration) || 6);
+        return `${mm}:${ss} ${s.title || `شريحة ${idx + 1}`}`;
+      });
+      const res = await fetch("/api/ai/seo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: lessonTitle,
+          subject,
+          grade,
+          brandName: teacherBrand,
+          chapters,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذر توليد الباقة");
+      setSeoPack(json);
+      setStatusMsg({ text: "تم تجهيز باقة النشر الاحترافية لليوتيوب والريلز!" });
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "تعذر توليد باقة النشر.",
+        isError: true,
+      });
+    } finally {
+      setSeoLoading(false);
+    }
+  }
+
+  async function copyText(txt: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(txt);
+      setStatusMsg({ text: `تم نسخ ${label} بنجاح!` });
+      setTimeout(() => setStatusMsg(null), 2000);
+    } catch {
+      // ignore
     }
   }
 
@@ -1249,6 +1405,125 @@ export default function StudioPage() {
             <span>امتحان 5 أسئلة AI</span>
           </button>
         </div>
+
+        {/* Days 32 & 35: Factory Publishing Row (Thumbnails + AI YouTube SEO Pack) */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => handleGenerateThumbnail("youtube")}
+            disabled={thumbLoading || exporting}
+            className="py-2 px-2 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-50"
+          >
+            <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>مصغرة يوتيوب</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleGenerateThumbnail("reels")}
+            disabled={thumbLoading || exporting}
+            className="py-2 px-2 rounded-2xl bg-pink-500/15 border border-pink-400/40 text-pink-200 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-50"
+          >
+            <ThumbIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>غلاف ريلز</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleGenerateSeoPack}
+            disabled={seoLoading || exporting}
+            className="py-2 px-2 rounded-2xl bg-red-500/15 border border-red-400/40 text-red-200 font-black text-xs flex items-center justify-center gap-1 disabled:opacity-50"
+          >
+            {seoLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Youtube className="w-3.5 h-3.5 shrink-0" />}
+            <span>باقة يوتيوب AI</span>
+          </button>
+        </div>
+
+        {thumbPreview && (
+          <div className="bg-[#111a2e] border border-amber-500/50 rounded-3xl p-4 flex flex-col items-center gap-3">
+            <div className="w-full flex items-center justify-between text-xs">
+              <span className="font-black text-amber-300">
+                🖼️ {thumbPreview.mode === "youtube" ? "صورة مصغرة يوتيوب (1280×720)" : "غلاف ريلز وتيك توك (1080×1920)"}
+              </span>
+              <button type="button" onClick={() => setThumbPreview(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={thumbPreview.url}
+              alt="Thumbnail"
+              className={`rounded-2xl border border-[#2a3f66] shadow-xl ${thumbPreview.mode === "reels" ? "max-h-72" : "w-full max-w-md"}`}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const a = document.createElement("a");
+                a.href = thumbPreview.url;
+                a.download = `thumbnail-${thumbPreview.mode}.png`;
+                a.click();
+              }}
+              className="px-5 py-2 rounded-xl bg-amber-500 text-slate-950 font-black text-xs"
+            >
+              تحميل الصورة المصغرة (PNG)
+            </button>
+          </div>
+        )}
+
+        {seoPack && (
+          <div className="bg-[#111a2e] border border-red-400/40 rounded-3xl p-4 flex flex-col gap-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-black text-red-300 flex items-center gap-1.5">
+                <Youtube className="w-4 h-4" /> باقة نشر يوتيوب وريلز الجاهزة
+              </span>
+              <button type="button" onClick={() => setSeoPack(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-[#0b1120] border border-[#2a3f66] rounded-2xl p-3 flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[10px] text-amber-400 font-bold mb-0.5">عنوان اليوتيوب:</div>
+                <div className="font-black text-white">{seoPack.ytTitle}</div>
+              </div>
+              <button type="button" onClick={() => copyText(seoPack.ytTitle, "العنوان")} className="p-1.5 rounded-lg bg-[#16233d] text-sky-300 shrink-0">
+                <ClipboardCopy className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {seoPack.reelHook && (
+              <div className="bg-[#0b1120] border border-[#2a3f66] rounded-2xl p-3 flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] text-pink-400 font-bold mb-0.5">جملة أول 3 ثوانٍ للريلز (Hook):</div>
+                  <div className="font-bold text-slate-100">{seoPack.reelHook}</div>
+                </div>
+                <button type="button" onClick={() => copyText(seoPack.reelHook, "الهوك")} className="p-1.5 rounded-lg bg-[#16233d] text-sky-300 shrink-0">
+                  <ClipboardCopy className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            <div className="bg-[#0b1120] border border-[#2a3f66] rounded-2xl p-3 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-emerald-400 font-bold">الوصف الكامل + الفصول الزمنية + الهاشتاجات:</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(
+                      `${seoPack.description}\n\n⏱️ فصول الفيديو:\n${seoPack.chaptersText}\n\n${seoPack.hashtags.join(" ")}`,
+                      "الوصف بالكامل"
+                    )
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px] flex items-center gap-1"
+                >
+                  <ClipboardCopy className="w-3 h-3" /> نسخ الكل
+                </button>
+              </div>
+              <pre className="whitespace-pre-wrap font-sans text-slate-200 leading-relaxed text-[11px]">
+{`${seoPack.description}
+
+⏱️ فصول الفيديو:
+${seoPack.chaptersText}
+
+${seoPack.hashtags.join(" ")}`}
+              </pre>
+            </div>
+          </div>
+        )}
 
         {/* Day 13: Carousel PNG Pack Preview & Download Drawer */}
         {carouselImages.length > 0 && (
@@ -1755,6 +2030,63 @@ export default function StudioPage() {
                   </button>
                 ))}
               </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEnhanceVoice((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1.5 ${
+                    enhanceVoice
+                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                      : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+                  }`}
+                >
+                  <Mic2 className="w-3.5 h-3.5" />
+                  {enhanceVoice ? "تحسين صوت المدرس (Studio): مفعّل ✓" : "تحسين صوت المدرس: مغلق"}
+                </button>
+              </div>
+              <div className="pt-2 border-t border-[#1e2d4a] flex flex-col gap-2">
+                <div className="text-[11px] font-black text-amber-300">
+                  🏷️ بروفايلات العملاء والقنوات (بدّل الهوية بضغطة واحدة):
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newBrandInput}
+                    onChange={(e) => setNewBrandInput(e.target.value)}
+                    placeholder="اسم قناة / مدرس عميل جديد..."
+                    className="flex-1 rounded-xl bg-[#0b1120] border border-[#2a3f66] px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveBrandPreset}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-xs flex items-center gap-1 shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" /> حفظ
+                  </button>
+                </div>
+                {brandProfiles.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {brandProfiles.map((bp) => (
+                      <div key={bp.id} className="flex items-center gap-1 bg-[#0b1120] border border-[#2a3f66] rounded-xl px-2 py-1 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => applyBrandPreset(bp)}
+                          className={`font-black ${teacherBrand === bp.brandName ? "text-amber-300" : "text-slate-200"}`}
+                        >
+                          {bp.brandName}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBrandProfiles(deleteBrandProfile(bp.id))}
+                          className="text-rose-400 hover:text-rose-300 pr-1"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -2158,6 +2490,47 @@ export default function StudioPage() {
                   placeholder={"الجبال\nالهضاب\nالسهول الفيضية\nالسهول الساحلية"}
                   className="w-full rounded-xl bg-[#0b1120] border border-[#2a3f66] p-3 text-sm text-white"
                 />
+              </div>
+            )}
+
+            {active.layout === "bilingual" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-2">
+                  <div className="text-[11px] font-black text-amber-300 flex items-center gap-1">
+                    <Languages className="w-3.5 h-3.5" /> الجانب العربي (يمين)
+                  </div>
+                  <input
+                    type="text"
+                    value={String(active.content?.arText || "")}
+                    onChange={(e) => updateContent({ arText: e.target.value })}
+                    placeholder="المصطلح أو الجملة بالعربية"
+                    className="rounded-xl bg-[#0b1120] border border-amber-500/40 px-3 py-2 text-sm text-white"
+                  />
+                  <input
+                    type="text"
+                    value={String(active.content?.arNote || "")}
+                    onChange={(e) => updateContent({ arNote: e.target.value })}
+                    placeholder="توضيح أو مثال مختصر"
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
+                  />
+                </div>
+                <div className="flex flex-col gap-2" dir="ltr">
+                  <div className="text-[11px] font-black text-sky-300">English Side (Left)</div>
+                  <input
+                    type="text"
+                    value={String(active.content?.enText || "")}
+                    onChange={(e) => updateContent({ enText: e.target.value })}
+                    placeholder="Term or sentence in English"
+                    className="rounded-xl bg-[#0b1120] border border-sky-500/40 px-3 py-2 text-sm text-white"
+                  />
+                  <input
+                    type="text"
+                    value={String(active.content?.enNote || "")}
+                    onChange={(e) => updateContent({ enNote: e.target.value })}
+                    placeholder="Short example or phonetic note"
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-slate-200"
+                  />
+                </div>
               </div>
             )}
 

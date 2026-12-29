@@ -350,6 +350,33 @@ export default function PrintableHandoutPage() {
                   </div>
                 )}
 
+                {sl.layout === "bilingual" && (
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="border-2 border-slate-400 rounded-xl p-3 text-center" dir="rtl">
+                      <div className="text-[11px] font-black text-slate-500 mb-1">العربية</div>
+                      <div className="text-base font-black text-slate-950">
+                        {formatScientificText(String(c.arText || ""))}
+                      </div>
+                      {typeof c.arNote === "string" && c.arNote && (
+                        <div className="text-xs font-semibold text-slate-700 mt-1">
+                          {formatScientificText(c.arNote)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="border-2 border-slate-400 rounded-xl p-3 text-center" dir="ltr">
+                      <div className="text-[11px] font-black text-slate-500 mb-1">English</div>
+                      <div className="text-base font-black text-slate-950">
+                        {String(c.enText || "")}
+                      </div>
+                      {typeof c.enNote === "string" && c.enNote && (
+                        <div className="text-xs font-semibold text-slate-700 mt-1">
+                          {c.enNote}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {sl.layout === "stats" && (
                   <div className="grid grid-cols-3 gap-2.5 text-center">
                     {stats.map((st, i) => (

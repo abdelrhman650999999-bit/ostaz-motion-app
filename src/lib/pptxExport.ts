@@ -407,6 +407,77 @@ export async function exportLessonToPPTX(params: {
             rtlMode: true,
           });
         });
+      } else if (sl.layout === "bilingual") {
+        const arText = formatScientificText(String(c.arText || ""));
+        const enText = String(c.enText || "");
+        const arNote = formatScientificText(String(c.arNote || ""));
+        const enNote = String(c.enNote || "");
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 6.85,
+          y: 2.35,
+          w: 5.9,
+          h: 4.1,
+          fill: { color: pal.cardBg },
+          line: { color: pal.accent, width: 2 },
+        });
+        slide.addText("العربية", {
+          x: 7.0,
+          y: 2.55,
+          w: 5.6,
+          h: 0.45,
+          fontSize: 18,
+          bold: true,
+          color: pal.accent,
+          fontFace,
+          align: "center",
+          rtlMode: true,
+        });
+        slide.addText(`${arText}${arNote ? `\n\n${arNote}` : ""}`, {
+          x: 7.05,
+          y: 3.3,
+          w: 5.5,
+          h: 2.8,
+          fontSize: 22,
+          bold: true,
+          color: pal.ink,
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 0.6,
+          y: 2.35,
+          w: 5.9,
+          h: 4.1,
+          fill: { color: pal.cardBg },
+          line: { color: pal.accent2, width: 2 },
+        });
+        slide.addText("English", {
+          x: 0.75,
+          y: 2.55,
+          w: 5.6,
+          h: 0.45,
+          fontSize: 18,
+          bold: true,
+          color: pal.accent2,
+          fontFace: "Arial",
+          align: "center",
+        });
+        slide.addText(`${enText}${enNote ? `\n\n${enNote}` : ""}`, {
+          x: 0.8,
+          y: 3.3,
+          w: 5.5,
+          h: 2.8,
+          fontSize: 21,
+          bold: true,
+          color: pal.ink,
+          fontFace: "Arial",
+          align: "center",
+          valign: "middle",
+        });
       } else if (sl.layout === "stats") {
         const stats = Array.isArray(c.stats)
           ? (c.stats as Array<{ value: string; label: string }>)

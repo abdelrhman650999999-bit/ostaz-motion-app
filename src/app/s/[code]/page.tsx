@@ -99,6 +99,17 @@ function buildFlashcardsFromSlides(slides: CanvasSlide[]): FlashcardItem[] {
           back: steps.map((s, i) => `${i + 1}) ${formatScientificText(s)}`).join("\n"),
         });
       }
+    } else if (sl.layout === "bilingual") {
+      const ar = formatScientificText(String(c.arText || ""));
+      const en = String(c.enText || "");
+      if (ar && en) {
+        cards.push({
+          id: `${sl.id}-bi`,
+          tag: "عربي / English",
+          front: en,
+          back: `${ar}${c.arNote ? `\n\n${formatScientificText(String(c.arNote))}` : ""}`,
+        });
+      }
     } else if (sl.layout === "stats") {
       const stats = Array.isArray(c.stats)
         ? (c.stats as Array<{ value: string; label: string }>)

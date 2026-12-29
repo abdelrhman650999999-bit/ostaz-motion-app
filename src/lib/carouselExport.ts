@@ -280,6 +280,55 @@ export async function renderCarouselSlidePNG(params: {
       ctx.textAlign = "center";
       ctx.font = `900 30px ${fontFamily}`;
       ctx.fillText(centerTopic, cx, cy + 10, 270);
+    } else if (slide.layout === "bilingual") {
+      const arText = formatScientificText(String(c.arText || ""));
+      const enText = String(c.enText || "");
+      const arNote = formatScientificText(String(c.arNote || ""));
+      const enNote = String(c.enNote || "");
+      const colW = (maxW - 24) / 2;
+
+      // Arabic card (Right)
+      ctx.fillStyle = cardBg;
+      roundRect(ctx, W - padX - colW, y + 30, colW, 470, 24);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.direction = "rtl";
+      ctx.fillStyle = accent;
+      ctx.font = `900 28px ${fontFamily}`;
+      ctx.fillText("العربية", W - padX - colW / 2, y + 92);
+      ctx.fillStyle = ink;
+      ctx.font = `900 34px ${fontFamily}`;
+      ctx.fillText(arText, W - padX - colW / 2, y + 250, colW - 40);
+      if (arNote) {
+        ctx.fillStyle = sub;
+        ctx.font = `700 24px ${fontFamily}`;
+        ctx.fillText(arNote, W - padX - colW / 2, y + 350, colW - 40);
+      }
+
+      // English card (Left)
+      ctx.fillStyle = cardBg;
+      roundRect(ctx, padX, y + 30, colW, 470, 24);
+      ctx.fill();
+      ctx.strokeStyle = accent2;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.direction = "ltr";
+      ctx.fillStyle = accent2;
+      ctx.font = "900 28px sans-serif";
+      ctx.fillText("English", padX + colW / 2, y + 92);
+      ctx.fillStyle = ink;
+      ctx.font = "900 32px sans-serif";
+      ctx.fillText(enText, padX + colW / 2, y + 250, colW - 40);
+      if (enNote) {
+        ctx.fillStyle = sub;
+        ctx.font = "700 23px sans-serif";
+        ctx.fillText(enNote, padX + colW / 2, y + 350, colW - 40);
+      }
+      ctx.direction = "rtl";
     } else if (slide.layout === "stats") {
       const stats = Array.isArray(c.stats)
         ? (c.stats as Array<{ value: string; label: string }>)
