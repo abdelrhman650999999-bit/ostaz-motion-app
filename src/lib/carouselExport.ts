@@ -95,10 +95,30 @@ export async function renderCarouselSlidePNG(params: {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
+  // Soft radial studio spotlight for editorial depth
+  const spot = ctx.createRadialGradient(W * 0.5, H * 0.36, 40, W * 0.5, H * 0.5, W * 0.72);
+  spot.addColorStop(0, isWhite ? "rgba(255,255,255,0.65)" : `${accent}1a`);
+  spot.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, W, H);
+
   ctx.strokeStyle = `${accent}66`;
   ctx.lineWidth = 4;
   roundRect(ctx, 28, 28, W - 56, H - 56, 36);
   ctx.stroke();
+
+  // Top segmented carousel progress pills
+  if (total > 1) {
+    const barPad = 72;
+    const gap = 8;
+    const segW = (W - barPad * 2 - gap * (total - 1)) / total;
+    for (let sIdx = 0; sIdx < total; sIdx++) {
+      const sx = W - barPad - (sIdx + 1) * segW - sIdx * gap;
+      ctx.fillStyle = sIdx === index ? accent : sIdx < index ? `${accent}88` : isWhite ? "rgba(15,23,42,0.12)" : "rgba(255,255,255,0.14)";
+      roundRect(ctx, sx, 42, segW, 6, 3);
+      ctx.fill();
+    }
+  }
 
   ctx.direction = "rtl";
 
@@ -472,10 +492,25 @@ export async function renderCarouselSlidePNG(params: {
     }
   }
 
-  ctx.textAlign = "center";
+  // Agency-grade balanced footer: brand on right + swipe/save CTA pill on left
+  ctx.textAlign = "right";
   ctx.fillStyle = sub;
   ctx.font = `800 24px ${fontFamily}`;
-  ctx.fillText(brandName || "أستاذ موشن PRO", W / 2, H - 62);
+  ctx.fillText(brandName || "أستاذ موشن PRO", W - 72, H - 58);
+
+  const isLast = index >= total - 1;
+  const ctaText = isLast ? "⭐ احفظ المنشور وشاركه" : "← اسحب للتالي";
+  const ctaW = isLast ? 280 : 190;
+  ctx.fillStyle = isLast ? accent : `${accent}22`;
+  roundRect(ctx, 72, H - 88, ctaW, 44, 22);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.fillStyle = isLast ? "#ffffff" : accent;
+  ctx.font = `900 20px ${fontFamily}`;
+  ctx.fillText(ctaText, 72 + ctaW / 2, H - 59);
 
   return canvas.toDataURL("image/png");
 }
