@@ -179,12 +179,6 @@ export default function StudioPage() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const dirtySlideIdsRef = useRef<Set<string>>(new Set());
 
-  // Track which slides have unsaved edits so tapping "حفظ" once saves ALL modified slides
-  useEffect(() => {
-    if (hasUnsavedChanges && slides[activeIdx]?.id) {
-      dirtySlideIdsRef.current.add(slides[activeIdx].id);
-    }
-  }, [hasUnsavedChanges, activeIdx, slides]);
   // Day 31: Multi-Client Brand Profiles
   const [brandProfiles, setBrandProfiles] = useState<BrandProfilePreset[]>([]);
   const [newBrandInput, setNewBrandInput] = useState("");
@@ -229,6 +223,13 @@ export default function StudioPage() {
     text: string;
     isError?: boolean;
   } | null>(null);
+
+  // Track which slides have unsaved edits so tapping "حفظ" once saves ALL modified slides
+  useEffect(() => {
+    if (hasUnsavedChanges && slides[activeIdx]?.id) {
+      dirtySlideIdsRef.current.add(slides[activeIdx].id);
+    }
+  }, [hasUnsavedChanges, activeIdx, slides]);
 
   useEffect(() => {
     async function fetchLesson() {
