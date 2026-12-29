@@ -21,6 +21,8 @@ import {
   Shuffle,
   Film,
   Timer,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 interface PublicLesson {
@@ -152,6 +154,48 @@ export default function StudentLessonPage() {
   const [offlineCached, setOfflineCached] = useState(false);
   const [viewMode, setViewMode] = useState<"lesson" | "flashcards">("lesson");
   const [bookmarkedSlides, setBookmarkedSlides] = useState<number[]>([]);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const boardWrapRef = useRef<HTMLDivElement | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (viewMode !== "lesson") return;
+      const tag = (e.target as HTMLElement | null)?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        setIsPlaying((v) => !v);
+      } else if (e.key === "ArrowLeft") {
+        setIsPlaying(false);
+        setActiveIdx((i) => Math.min(slides.length - 1, i + 1));
+        setProgress(1);
+      } else if (e.key === "ArrowRight") {
+        setIsPlaying(false);
+        setActiveIdx((i) => Math.max(0, i - 1));
+        setProgress(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [viewMode, slides.length]);
+
+  function toggleFullscreenBoard() {
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (boardWrapRef.current?.requestFullscreen) {
+      boardWrapRef.current.requestFullscreen().catch(() => {});
+    }
+  }
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(1);
@@ -493,6 +537,29 @@ export default function StudentLessonPage() {
 
         {viewMode === "lesson" && active && (
           <>
+            <div
+              ref={boardWrapRef}
+              onTouchStart={(e) => {
+                touchStartXRef.current = e.touches[0]?.clientX ?? null;
+              }}
+              onTouchEnd={(e) => {
+                if (touchStartXRef.current === null) return;
+                const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+                const dx = endX - touchStartXRef.current;
+                touchStartXRef.current = null;
+                if (Math.abs(dx) < 48) return;
+                setIsPlaying(false);
+                if (dx > 0) {
+                  // Swipe right in RTL -> next slide
+                  setActiveIdx((i) => Math.min(slides.length - 1, i + 1));
+                } else {
+                  // Swipe left in RTL -> previous slide
+                  setActiveIdx((i) => Math.max(0, i - 1));
+                }
+                setProgress(1);
+              }}
+              className={`relative ${isFullscreen ? "bg-[#0b1120] flex items-center justify-center p-2" : ""}`}
+            >
             <WhiteboardCanvas
               slide={active}
               slideIndex={activeIdx}
@@ -522,6 +589,31 @@ export default function StudentLessonPage() {
               showProgressBar={deckStyle.showProgressBar}
               progress={progress}
             />
+            </div>
+
+            {slides.length > 1 && (
+              <div className="flex items-center gap-1 px-1">
+                {slides.map((sl, idx) => (
+                  <button
+                    key={sl.id || idx}
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setActiveIdx(idx);
+                      setProgress(1);
+                    }}
+                    title={`شريحة ${idx + 1}: ${sl.title}`}
+                    className={`h-1.5 flex-1 rounded-full transition-all ${
+                      idx === activeIdx
+                        ? "bg-amber-400"
+                        : idx < activeIdx
+                        ? "bg-sky-500/70"
+                        : "bg-[#1e2d4a]"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3.5 py-2 text-xs">
               <span className="font-bold text-emerald-300">
@@ -545,6 +637,18 @@ export default function StudentLessonPage() {
                     {r}x
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={toggleFullscreenBoard}
+                  className="mr-1 p-1 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-slate-300 hover:text-amber-300"
+                  title={isFullscreen ? "خروج من ملء الشاشة" : "ملء الشاشة"}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
             </div>
 
