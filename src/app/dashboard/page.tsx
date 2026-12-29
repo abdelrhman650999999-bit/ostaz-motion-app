@@ -22,6 +22,7 @@ import {
   Users,
   ShieldCheck,
   Layers,
+  Presentation,
 } from "lucide-react";
 
 interface Profile {
@@ -481,6 +482,14 @@ export default function DashboardPage() {
           </div>
           <div className="flex items-center gap-2">
             <Link
+              href="/pdf-to-pptx"
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center gap-1 hover:bg-amber-500/30 transition"
+              title="تحويل PDF إلى بوربوينت احترافي"
+            >
+              <Presentation className="w-3.5 h-3.5" />
+              <span>PDF → PPTX</span>
+            </Link>
+            <Link
               href="/roster"
               className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-black flex items-center gap-1"
               title="كشف الفصل وتقارير أولياء الأمور"
@@ -567,6 +576,33 @@ export default function DashboardPage() {
             إنشاء الدرس وفتح الاستوديو
           </button>
         </form>
+        <Link
+          href="/pdf-to-pptx"
+          className="group relative overflow-hidden rounded-3xl border border-amber-400/40 bg-gradient-to-l from-amber-500/20 via-orange-500/10 to-[#111a2e] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-amber-300/70 transition shadow-lg"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 shrink-0 shadow">
+              <Presentation className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black text-white">
+                  استوديو تحويل PDF إلى بوربوينت احترافي
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-black">
+                  جديد PRO
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 mt-1">
+                ارفع أي ملزمة أو كتاب PDF (عربي أو ممسوح ضوئياً) ليقرأه Gemini ويحوله لعرض PowerPoint فاخر بـ 12 قالب وتعديل فوري وفتحه كفيديو داخل الاستوديو.
+              </p>
+            </div>
+          </div>
+          <span className="self-start sm:self-center shrink-0 px-4 py-2 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-black text-xs transition">
+            افتح الاستوديو الآن ←
+          </span>
+        </Link>
+
 
         {/* Day 36: Long-Text-to-Series Splitter */}
         <section className="bg-[#111a2e] border border-purple-500/35 rounded-3xl p-4 flex flex-col gap-3">
