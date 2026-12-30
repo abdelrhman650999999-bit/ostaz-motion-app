@@ -16,13 +16,19 @@ function buildCompactPixarPrompt(
   title: string,
   subject: string
 ): string {
-  const core = (imagePrompt || "").trim() || `${title} ${subject || "lesson"}`;
-  const clipped = core.slice(0, 150);
+  const raw = (imagePrompt || "").trim() || `${title} ${subject || "outdoor landscape"}`;
+  // Strip words that trick FLUX into drawing open books or gibberish pages
+  const cleaned = raw
+    .replace(/\b(book|books|textbook|storybook|page|pages|library|bookshelf|paper|scroll|document|newspaper|words|letters|text)\b/gi, "scene")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 145);
   return (
-    `Disney Pixar 3D animated movie still, sharp crisp focus, ${clipped}, ` +
-    `expressive cute 3D characters and diorama in lower left foreground, ` +
-    `bright sunny sky with clean open upper right space, vibrant saturated colors, ` +
-    `4k octane render, zero text, no letters, no watermark`
+    `Disney Pixar 3D animated film outdoor landscape, ${cleaned}, ` +
+    `cute expressive 3D clay characters in action on lower left grassy foreground, ` +
+    `bright sunny blue sky with soft white clouds in upper half, ` +
+    `vibrant cheerful daylight colors, ultra sharp 3D render, ` +
+    `strictly NO books, NO pages, NO paper, NO text, NO letters, NO watermark`
   );
 }
 
@@ -49,7 +55,7 @@ async function tryCloudflareFlux(
         },
         body: JSON.stringify({
           prompt,
-          steps: 4,
+          steps: 5,
         }),
       }
     );

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
+import { renderStorybookSlideHD } from "@/lib/storybookSlideRenderer";
 import { renderCarouselSlidePNG } from "@/lib/carouselExport";
 import { STUDIO_FONTS } from "@/lib/studioThemes";
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
@@ -282,6 +283,7 @@ export default function PdfToPptxPage() {
   const [sceneProgress, setSceneProgress] = useState("");
   const [generatingOneScene, setGeneratingOneScene] = useState(false);
   const [pptxRenderMode, setPptxRenderMode] = useState<"storybook_hd" | "editable">("storybook_hd");
+  const [previewHdUrl, setPreviewHdUrl] = useState<string>("");
   const stopScenesRef = useRef(false);
   const [exportingCarousel, setExportingCarousel] = useState(false);
   const [savingStudio, setSavingStudio] = useState(false);
@@ -300,6 +302,33 @@ export default function PdfToPptxPage() {
   const activeTheme = DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
   const activeFont = STUDIO_FONTS.find((f) => f.id === fontId) || STUDIO_FONTS[0];
   const currentSlide = slides[selectedIdx];
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!currentSlide || pptxRenderMode !== "storybook_hd") {
+      setPreviewHdUrl("");
+      return;
+    }
+    renderStorybookSlideHD({
+      slide: currentSlide,
+      idx: selectedIdx,
+      totalSlides: slides.length,
+      lessonTitle: deckTitle || "عرض باوربوينت",
+      subject,
+      grade,
+      brandName,
+      fontFamily: `${activeFont.canvasFont}, Cairo, Tajawal, sans-serif`,
+    })
+      .then((url) => {
+        if (!cancelled && url) setPreviewHdUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewHdUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSlide, selectedIdx, slides.length, deckTitle, subject, grade, brandName, activeFont.canvasFont, pptxRenderMode]);
 
   useEffect(() => {
     async function init() {
@@ -1121,7 +1150,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.2
+                  v7.3
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1636,6 +1665,23 @@ export default function PdfToPptxPage() {
                   }}
                   className="aspect-video rounded-3xl border border-[#2a3f66] shadow-2xl p-5 sm:p-7 flex flex-col justify-between overflow-hidden relative"
                 >
+                  {pptxRenderMode === "storybook_hd" && previewHdUrl && (
+                    <div className="absolute inset-0 z-30 bg-slate-950">
+                      <img
+                        src={previewHdUrl}
+                        alt={currentSlide.title}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateSingle3DScene(selectedIdx)}
+                        disabled={generatingOneScene}
+                        className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-fuchsia-600/90 hover:bg-fuchsia-500 text-white text-[11px] font-black shadow-lg disabled:opacity-50"
+                      >
+                        {generatingOneScene ? "جاري الرسم..." : "🎨 إعادة رسم 3D"}
+                      </button>
+                    </div>
+                  )}
                   {typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image") && (
                     <>
                       <img
