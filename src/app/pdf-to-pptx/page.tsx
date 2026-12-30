@@ -915,6 +915,49 @@ export default function PdfToPptxPage() {
     if (slides.length === 0 || !userId) return;
     setSavingStudio(true);
     setErrMsg(null);
+
+    const compressSceneForStudio = (dataUrl: string): Promise<string> =>
+      new Promise((resolve) => {
+        if (!dataUrl || !dataUrl.startsWith("data:image/")) {
+          resolve(dataUrl);
+          return;
+        }
+        const img = new window.Image();
+        img.onload = () => {
+          try {
+            const targetW = 960;
+            const targetH = 540;
+            const c = document.createElement("canvas");
+            c.width = targetW;
+            c.height = targetH;
+            const cx = c.getContext("2d");
+            if (!cx) {
+              resolve(dataUrl);
+              return;
+            }
+            const ir = img.width / Math.max(1, img.height);
+            const tr = targetW / targetH;
+            let dw = targetW;
+            let dh = targetH;
+            let dx = 0;
+            let dy = 0;
+            if (ir > tr) {
+              dw = targetH * ir;
+              dx = (targetW - dw) / 2;
+            } else {
+              dh = targetW / ir;
+              dy = (targetH - dh) / 2;
+            }
+            cx.drawImage(img, dx, dy, dw, dh);
+            resolve(c.toDataURL("image/jpeg", 0.72));
+          } catch {
+            resolve(dataUrl);
+          }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+
     try {
       const { data: created, error } = await supabase
         .from("lessons")
@@ -929,11 +972,16 @@ export default function PdfToPptxPage() {
         .single();
       if (error || !created) throw new Error(error?.message || "تعذر إنشاء الدرس");
 
-      const rows = slides.map((s, idx) => {
+      const rows = [];
+      for (let idx = 0; idx < slides.length; idx++) {
+        const s = slides[idx];
         const baseContent =
           s.content && typeof s.content === "object"
             ? { ...(s.content as Record<string, unknown>) }
             : {};
+        if (typeof baseContent.sceneBgUrl === "string" && baseContent.sceneBgUrl.startsWith("data:image/")) {
+          baseContent.sceneBgUrl = await compressSceneForStudio(baseContent.sceneBgUrl);
+        }
         if (idx === 0) {
           baseContent.deckStyle = {
             fontId,
@@ -946,7 +994,7 @@ export default function PdfToPptxPage() {
             sfxEnabled: true,
           };
         }
-        return {
+        rows.push({
           lesson_id: created.id,
           order_index: idx,
           layout: s.layout || (idx === 0 ? "cover" : "bullets"),
@@ -956,11 +1004,15 @@ export default function PdfToPptxPage() {
           icon: s.icon || "bulb",
           speaker_notes: s.speaker_notes || "",
           content: baseContent,
-        };
-      });
+        });
+      }
 
-      const { error: slideErr } = await supabase.from("slides").insert(rows);
-      if (slideErr) throw new Error(slideErr.message);
+      const BATCH = 8;
+      for (let i = 0; i < rows.length; i += BATCH) {
+        const chunk = rows.slice(i, i + BATCH);
+        const { error: slideErr } = await supabase.from("slides").insert(chunk);
+        if (slideErr) throw new Error(slideErr.message);
+      }
 
       router.push(`/studio/${created.id}`);
     } catch (err: unknown) {
@@ -1150,7 +1202,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.3
+                  v7.4
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

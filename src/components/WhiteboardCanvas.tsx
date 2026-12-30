@@ -428,9 +428,19 @@ export default function WhiteboardCanvas({
   });
   const [imgRev, setImgRev] = useState(0);
 
+  const loadedSceneBgRef = useRef<{ src: string; img: HTMLImageElement | null }>({
+    src: "",
+    img: null,
+  });
+
   const slideImgSrc =
     typeof slide.content?.imageDataUrl === "string"
       ? slide.content.imageDataUrl
+      : "";
+  const sceneBgSrc =
+    typeof slide.content?.sceneBgUrl === "string" &&
+    slide.content.sceneBgUrl.startsWith("data:image")
+      ? slide.content.sceneBgUrl
       : "";
 
   useEffect(() => {
@@ -450,6 +460,24 @@ export default function WhiteboardCanvas({
     };
     img.src = slideImgSrc;
   }, [slideImgSrc]);
+
+  useEffect(() => {
+    if (!sceneBgSrc) {
+      loadedSceneBgRef.current = { src: "", img: null };
+      setImgRev((r) => r + 1);
+      return;
+    }
+    if (loadedSceneBgRef.current.src === sceneBgSrc && loadedSceneBgRef.current.img) {
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      loadedSceneBgRef.current = { src: sceneBgSrc, img };
+      setImgRev((r) => r + 1);
+    };
+    img.src = sceneBgSrc;
+  }, [sceneBgSrc]);
 
   function setRefs(el: HTMLCanvasElement | null) {
     localCanvasRef.current = el;
@@ -525,38 +553,85 @@ export default function WhiteboardCanvas({
     const fontFamily = resolveRuntimeCanvasFont(fontId);
     const p = clamp01(progress);
 
-    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, pal.bg1);
-    bgGrad.addColorStop(1, pal.bg2);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, W, H);
+    const activeSceneBg =
+      loadedSceneBgRef.current.src === sceneBgSrc
+        ? loadedSceneBgRef.current.img
+        : null;
 
-    // Pack I (v76): Cinematic radial studio spotlight + soft depth vignette
-    const spotGrad = ctx.createRadialGradient(
-      W * 0.5,
-      H * 0.36,
-      40,
-      W * 0.5,
-      H * 0.45,
-      Math.max(W, H) * 0.72
-    );
-    if (pal.isDark) {
-      spotGrad.addColorStop(0, `${pal.accent}1a`);
-      spotGrad.addColorStop(0.55, "rgba(0,0,0,0)");
-      spotGrad.addColorStop(1, "rgba(2,6,23,0.42)");
+    if (activeSceneBg) {
+      // Cinema 3D Pixar Full-Bleed Animated Background with smooth Ken Burns zoom & gentle pan
+      ctx.save();
+      const kbScale = 1.0 + p * 0.085;
+      const kbPanX = (slideIndex % 2 === 0 ? 1 : -1) * (p - 0.5) * 34;
+      const kbPanY = (p - 0.5) * -18;
+      const baseScale = Math.max(W / activeSceneBg.width, H / activeSceneBg.height) * kbScale;
+      const dw = activeSceneBg.width * baseScale;
+      const dh = activeSceneBg.height * baseScale;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(activeSceneBg, (W - dw) / 2 + kbPanX, (H - dh) / 2 + kbPanY, dw, dh);
+
+      // Balanced cinematic readability gradient (keeps lower-left 3D Pixar characters vibrant!)
+      const scrim = ctx.createLinearGradient(0, 0, 0, H);
+      scrim.addColorStop(0, "rgba(15, 23, 42, 0.62)");
+      scrim.addColorStop(0.32, "rgba(15, 23, 42, 0.34)");
+      scrim.addColorStop(0.75, "rgba(15, 23, 42, 0.22)");
+      scrim.addColorStop(1, "rgba(15, 23, 42, 0.58)");
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle floating golden Pixar dust motes for living animation feel
+      for (let m = 0; m < 14; m++) {
+        const mx = ((m * 173 + slideIndex * 97 + p * 120) % (W - 80)) + 40;
+        const my = ((m * 131 + slideIndex * 61 - p * 90 + H) % (H - 80)) + 40;
+        const mr = 2.5 + (m % 3) * 1.6;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.18 + (m % 4) * 0.08})`;
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Boost card & text legibility automatically over bright 3D scenes
+      pal.ink = "#FFFFFF";
+      pal.subInk = "#FDE68A";
+      pal.cardBg = "rgba(15, 23, 42, 0.76)";
+      pal.cardBorder = "rgba(251, 191, 36, 0.78)";
+      pal.isDark = true;
     } else {
-      spotGrad.addColorStop(0, `${pal.accent}0f`);
-      spotGrad.addColorStop(0.65, "rgba(255,255,255,0)");
-      spotGrad.addColorStop(1, "rgba(15,23,42,0.06)");
-    }
-    ctx.fillStyle = spotGrad;
-    ctx.fillRect(0, 0, W, H);
+      const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+      bgGrad.addColorStop(0, pal.bg1);
+      bgGrad.addColorStop(1, pal.bg2);
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
 
-    ctx.fillStyle = pal.grid;
-    const step = 48;
-    for (let gx = step; gx < W; gx += step) {
-      for (let gy = step; gy < H; gy += step) {
-        ctx.fillRect(gx, gy, 3, 3);
+      // Pack I (v76): Cinematic radial studio spotlight + soft depth vignette
+      const spotGrad = ctx.createRadialGradient(
+        W * 0.5,
+        H * 0.36,
+        40,
+        W * 0.5,
+        H * 0.45,
+        Math.max(W, H) * 0.72
+      );
+      if (pal.isDark) {
+        spotGrad.addColorStop(0, `${pal.accent}1a`);
+        spotGrad.addColorStop(0.55, "rgba(0,0,0,0)");
+        spotGrad.addColorStop(1, "rgba(2,6,23,0.42)");
+      } else {
+        spotGrad.addColorStop(0, `${pal.accent}0f`);
+        spotGrad.addColorStop(0.65, "rgba(255,255,255,0)");
+        spotGrad.addColorStop(1, "rgba(15,23,42,0.06)");
+      }
+      ctx.fillStyle = spotGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = pal.grid;
+      const step = 48;
+      for (let gx = step; gx < W; gx += step) {
+        for (let gy = step; gy < H; gy += step) {
+          ctx.fillRect(gx, gy, 3, 3);
+        }
       }
     }
 
