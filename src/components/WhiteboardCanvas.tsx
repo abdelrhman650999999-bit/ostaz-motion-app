@@ -646,6 +646,8 @@ function drawPixarTeacherAvatar(
   ctx.restore();
 }
 
+const GLOBAL_SCENE_CACHE = new Map<string, HTMLImageElement>();
+
 export default function WhiteboardCanvas({
   slide,
   slideIndex,
@@ -682,6 +684,7 @@ export default function WhiteboardCanvas({
     src: "",
     img: null,
   });
+  const lastValidSceneRef = useRef<HTMLImageElement | null>(null);
 
   const slideImgSrc =
     typeof slide.content?.imageDataUrl === "string"
@@ -717,16 +720,27 @@ export default function WhiteboardCanvas({
       setImgRev((r) => r + 1);
       return;
     }
-    if (loadedSceneBgRef.current.src === sceneBgSrc && loadedSceneBgRef.current.img) {
+    const cached = GLOBAL_SCENE_CACHE.get(sceneBgSrc);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      loadedSceneBgRef.current = { src: sceneBgSrc, img: cached };
+      lastValidSceneRef.current = cached;
+      setImgRev((r) => r + 1);
       return;
     }
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
+      GLOBAL_SCENE_CACHE.set(sceneBgSrc, img);
+      if (cancelled) return;
       loadedSceneBgRef.current = { src: sceneBgSrc, img };
+      lastValidSceneRef.current = img;
       setImgRev((r) => r + 1);
     };
     img.src = sceneBgSrc;
+    return () => {
+      cancelled = true;
+    };
   }, [sceneBgSrc]);
 
   function setRefs(el: HTMLCanvasElement | null) {
@@ -803,10 +817,15 @@ export default function WhiteboardCanvas({
     const fontFamily = resolveRuntimeCanvasFont(fontId);
     const p = clamp01(progress);
 
+    const cachedDirect = sceneBgSrc ? GLOBAL_SCENE_CACHE.get(sceneBgSrc) : undefined;
     const activeSceneBg =
-      loadedSceneBgRef.current.src === sceneBgSrc
+      (cachedDirect && cachedDirect.complete && cachedDirect.naturalWidth > 0
+        ? cachedDirect
+        : null) ||
+      (loadedSceneBgRef.current.src === sceneBgSrc
         ? loadedSceneBgRef.current.img
-        : null;
+        : null) ||
+      (sceneBgSrc ? lastValidSceneRef.current : null);
 
     if (activeSceneBg) {
       // Cinema 3D Pixar Full-Bleed Animated Background with smooth Ken Burns zoom & gentle pan
@@ -863,8 +882,8 @@ export default function WhiteboardCanvas({
       // Boost card & text legibility automatically over bright 3D scenes
       pal.ink = "#FFFFFF";
       pal.subInk = "#FDE68A";
-      pal.cardBg = "rgba(15, 23, 42, 0.76)";
-      pal.cardBorder = "rgba(251, 191, 36, 0.78)";
+      pal.cardBg = "rgba(10, 16, 30, 0.82)";
+      pal.cardBorder = "rgba(255, 255, 255, 0.16)";
       pal.isDark = true;
     } else {
       const bgGrad = ctx.createLinearGradient(0, 0, W, H);
@@ -911,12 +930,8 @@ export default function WhiteboardCanvas({
     // Cinema 3D Gold Storybook Frame (when 3D art active) or subtle studio frame
     ctx.save();
     if (activeSceneBg) {
-      roundRect(ctx, 20, 20, W - 40, H - 40, 26);
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
-      roundRect(ctx, 30, 30, W - 60, H - 60, 20);
-      ctx.strokeStyle = "rgba(254, 243, 199, 0.22)";
+      roundRect(ctx, 22, 22, W - 44, H - 44, 22);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     } else {
@@ -1034,9 +1049,16 @@ export default function WhiteboardCanvas({
 
       const titleY = aspect === "9:16" ? 820 : 540;
       if (activeSceneBg) {
-        const bw = Math.min(contentW, aspect === "9:16" ? 900 : 1360);
-        const bh = slide.subtitle ? 250 : 165;
-        drawPixarWoodBanner(ctx, W / 2 - bw / 2, titleY - 96, bw, bh, (p - 0.16) / 0.24);
+        const bw = Math.min(contentW, aspect === "9:16" ? 900 : 1320);
+        const bh = slide.subtitle ? 240 : 160;
+        ctx.save();
+        roundRect(ctx, W / 2 - bw / 2, titleY - 92, bw, bh, 28);
+        ctx.fillStyle = "rgba(8, 13, 26, 0.72)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
       }
       ctx.font = `900 ${aspect === "9:16" ? 78 : 84}px ${fontFamily}`;
       ctx.fillStyle = pal.ink;
@@ -1066,8 +1088,18 @@ export default function WhiteboardCanvas({
       if (activeSceneBg) {
         const bannerW = contentW - iconSize - 24;
         const bannerX = W - padX - bannerW;
-        const bannerH = slide.subtitle ? 158 : 108;
-        drawPixarWoodBanner(ctx, bannerX, 124, bannerW, bannerH, (p - 0.03) / 0.2);
+        const bannerH = slide.subtitle ? 154 : 106;
+        ctx.save();
+        roundRect(ctx, bannerX, 124, bannerW, bannerH, 22);
+        ctx.fillStyle = "rgba(8, 13, 26, 0.76)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        roundRect(ctx, bannerX + bannerW - 8, 140, 5, bannerH - 32, 3);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+        ctx.restore();
       }
       const headerRightX = activeSceneBg ? W - padX - 34 : W - padX;
       const headerMaxW = contentW - iconSize - (activeSceneBg ? 92 : 36);
@@ -2196,12 +2228,7 @@ export default function WhiteboardCanvas({
       ctx.restore();
     }
 
-    if (activeSceneBg) {
-      const avR = aspect === "9:16" ? 64 : 62;
-      const avX = padX + avR + 4;
-      const avY = H - (aspect === "9:16" ? 260 : 114);
-      drawPixarTeacherAvatar(ctx, avX, avY, avR, p, p > 0.06 && p < 0.96);
-    }
+
 
     ctx.font = `700 24px ${fontFamily}`;
     ctx.fillStyle = pal.subInk;

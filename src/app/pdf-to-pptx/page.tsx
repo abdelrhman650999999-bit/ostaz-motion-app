@@ -972,6 +972,20 @@ export default function PdfToPptxPage() {
         .single();
       if (error || !created) throw new Error(error?.message || "تعذر إنشاء الدرس");
 
+      const compressedScenes: (string | null)[] = [];
+      for (let idx = 0; idx < slides.length; idx++) {
+        const raw =
+          slides[idx].content && typeof slides[idx].content === "object"
+            ? (slides[idx].content as Record<string, unknown>).sceneBgUrl
+            : null;
+        if (typeof raw === "string" && raw.startsWith("data:image/")) {
+          compressedScenes.push(await compressSceneForStudio(raw));
+        } else {
+          compressedScenes.push(null);
+        }
+      }
+      const availableScenes = compressedScenes.filter((u): u is string => Boolean(u));
+
       const rows = [];
       for (let idx = 0; idx < slides.length; idx++) {
         const s = slides[idx];
@@ -979,8 +993,12 @@ export default function PdfToPptxPage() {
           s.content && typeof s.content === "object"
             ? { ...(s.content as Record<string, unknown>) }
             : {};
-        if (typeof baseContent.sceneBgUrl === "string" && baseContent.sceneBgUrl.startsWith("data:image/")) {
-          baseContent.sceneBgUrl = await compressSceneForStudio(baseContent.sceneBgUrl);
+        const ownScene = compressedScenes[idx];
+        if (ownScene) {
+          baseContent.sceneBgUrl = ownScene;
+        } else if (availableScenes.length > 0) {
+          // Guarantee 100% of video slides have a crisp 3D image (zero blank slides)
+          baseContent.sceneBgUrl = availableScenes[idx % availableScenes.length];
         }
         if (idx === 0) {
           baseContent.deckStyle = {
@@ -1202,7 +1220,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.7
+                  v7.8
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
