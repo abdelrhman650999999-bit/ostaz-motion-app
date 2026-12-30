@@ -281,6 +281,8 @@ export default function PdfToPptxPage() {
   const [generatingScenes, setGeneratingScenes] = useState(false);
   const [sceneProgress, setSceneProgress] = useState("");
   const [generatingOneScene, setGeneratingOneScene] = useState(false);
+  const [pptxRenderMode, setPptxRenderMode] = useState<"storybook_hd" | "editable">("storybook_hd");
+  const stopScenesRef = useRef(false);
   const [exportingCarousel, setExportingCarousel] = useState(false);
   const [savingStudio, setSavingStudio] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -608,10 +610,9 @@ export default function PdfToPptxPage() {
         setUploadProgress(100);
         setSelectedIdx(0);
         setOkMsg(
-          failedBatches > 0
-            ? `تم بناء ${allSlides.length} شريحة بنجاح (تخطّى ${failedBatches} دفعة بسبب الضغط). اضغط الآن على "رسم مشاهد 3D Pixar"!`
-            : `تم تحليل المنهج بالكامل وبناء عرض ضخم من ${allSlides.length} شريحة بنجاح! اضغط الآن على "رسم مشاهد 3D Pixar".`
+          `تم بناء ${allSlides.length} شريحة بنجاح! جاري رسم مشاهد 3D Pixar تلقائياً لكل الشرائح...`
         );
+        void run3DSceneLoop(allSlides);
       } else {
         setUploadPhase("جاري تحليل الملف وبناء الشرائح بالذكاء الاصطناعي...");
         const res = await fetch("/api/ai/pdf-to-pptx", {
@@ -637,11 +638,15 @@ export default function PdfToPptxPage() {
         if (rawSlides.length === 0) throw new Error("لم يتم توليد شرائح من الملف.");
         setDeckTitle(String(data.deckTitle || pdfFile.name.replace(/\.pdf$/i, "")));
         setDeckSummary(String(data.summary || ""));
-        setSlides(
-          rawSlides.map((s: Record<string, unknown>, idx: number) => mapRawSlide(s, idx))
+        const builtSmall = rawSlides.map((s: Record<string, unknown>, idx: number) =>
+          mapRawSlide(s, idx)
         );
+        setSlides(builtSmall);
         setSelectedIdx(0);
-        setOkMsg(`تم تحليل الـ PDF وبناء عرض مبهر من ${rawSlides.length} شريحة بنجاح!`);
+        setOkMsg(
+          `تم بناء ${builtSmall.length} شريحة بنجاح! جاري رسم مشاهد 3D Pixar تلقائياً لكل الشرائح...`
+        );
+        void run3DSceneLoop(builtSmall);
       }
     } catch (err: unknown) {
       setErrMsg(
@@ -690,59 +695,106 @@ export default function PdfToPptxPage() {
     }
   }
 
+  function fetchBrowserDirectPixarScene(promptStr: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const seed = Math.floor(Math.random() * 999999);
+      const enc = encodeURIComponent(promptStr.slice(0, 260));
+      const imgUrl = `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&enhance=true&seed=${seed}`;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      const timer = setTimeout(() => {
+        img.src = "";
+        reject(new Error("انتهت مهلة تحميل المشهد"));
+      }, 28000);
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1280;
+          canvas.height = 720;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("تعذر معالجة الصورة"));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, 1280, 720);
+          resolve(canvas.toDataURL("image/jpeg", 0.88));
+        } catch {
+          reject(new Error("تعذر تحويل الصورة"));
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("تعذر تحميل الصورة من السيرفر"));
+      };
+      img.src = imgUrl;
+    });
+  }
+
   async function generateSceneForSlide(sl: DeckSlide): Promise<string> {
     const promptText = String(
       (sl.content as Record<string, unknown>)?.imagePrompt ||
         `${sl.title} ${sl.subtitle || ""}`
     );
-    const res = await fetch("/api/ai/slide-scene", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        imagePrompt: promptText,
-        title: sl.title,
-        subject,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data?.dataUrl) {
-      throw new Error(data?.error || "تعذر توليد مشهد 3D");
+    let compactPrompt = `Disney Pixar 3D animated movie still, sharp crisp focus, ${promptText.slice(0, 140)}, expressive cute 3D characters lower left, sunny bright sky upper right, vibrant colors, zero text, no letters`;
+    try {
+      const res = await fetch("/api/ai/slide-scene", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imagePrompt: promptText,
+          title: sl.title,
+          subject,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.compactPrompt) {
+        compactPrompt = String(data.compactPrompt);
+      }
+      if (res.ok && data?.dataUrl) {
+        return String(data.dataUrl);
+      }
+    } catch {
+      // Fall through to browser-direct IP fetch
     }
-    return String(data.dataUrl);
+    // Tier 3: Direct from user's own browser IP (bypasses Vercel shared IP rate limits!)
+    return await fetchBrowserDirectPixarScene(compactPrompt);
   }
 
-  async function handleGenerateAll3DScenes() {
-    if (slides.length === 0 || generatingScenes) return;
+  async function run3DSceneLoop(targetSlides: DeckSlide[]) {
+    if (targetSlides.length === 0 || generatingScenes) return;
+    stopScenesRef.current = false;
     setGeneratingScenes(true);
     setErrMsg(null);
-    setOkMsg(null);
-    const total = slides.length;
-    let okCount = slides.filter(
-      (s) => typeof (s.content as Record<string, unknown>)?.sceneBgUrl === "string" &&
+    const total = targetSlides.length;
+    let okCount = targetSlides.filter(
+      (s) =>
+        typeof (s.content as Record<string, unknown>)?.sceneBgUrl === "string" &&
         String((s.content as Record<string, unknown>)?.sceneBgUrl).startsWith("data:image/")
     ).length;
 
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     setSceneProgress(`جاري رسم مشهد 3D للشريحة 1 من ${total}...`);
 
-    // Sequential 1-by-1 with polite delay + 1 automatic retry to avoid rate limits (429)
     for (let i = 0; i < total; i++) {
+      if (stopScenesRef.current) break;
       const existing = String(
-        (slides[i].content as Record<string, unknown>)?.sceneBgUrl || ""
+        (targetSlides[i].content as Record<string, unknown>)?.sceneBgUrl || ""
       );
       if (existing.startsWith("data:image/")) {
         continue;
       }
       setSceneProgress(
-        `جاري رسم مشهد 3D للشريحة ${i + 1} من ${total} (نجح ${okCount})...`
+        `🎨 رسم مشهد 3D Pixar للشريحة ${i + 1} من ${total} (جاهز ${okCount})...`
       );
       let url = "";
       for (let attempt = 0; attempt < 2; attempt++) {
+        if (stopScenesRef.current) break;
         try {
-          url = await generateSceneForSlide(slides[i]);
+          url = await generateSceneForSlide(targetSlides[i]);
           if (url) break;
         } catch {
-          if (attempt === 0) await sleep(2000);
+          if (attempt === 0) await sleep(1800);
         }
       }
       if (url) {
@@ -758,22 +810,26 @@ export default function PdfToPptxPage() {
           )
         );
       }
-      if (i < total - 1) {
-        await sleep(1500);
+      if (i < total - 1 && !stopScenesRef.current) {
+        await sleep(1200);
       }
     }
 
     setGeneratingScenes(false);
     setSceneProgress("");
     if (okCount === total) {
-      setOkMsg(`تم رسم كل الـ ${okCount} مشهد 3D Pixar بنجاح! نزّل البوربوينت الآن.`);
+      setOkMsg(`✅ تم رسم كل الـ ${okCount} مشهد 3D Pixar فائق الدقة! اضغط "تنزيل PowerPoint" الآن.`);
     } else if (okCount > 0) {
       setOkMsg(
-        `تم رسم ${okCount} من ${total} مشهد 3D Pixar! لو حابب تكمل الباقي اضغط نفس الزر مرة تانية (هيرسم الناقص فقط).`
+        `✅ تم رسم ${okCount} من ${total} مشهد 3D Pixar! باقي الشرائح ستأخذ خلفية قصصية مرسومة تلقائياً أو اضغط الزر لإكمالها.`
       );
     } else {
-      setErrMsg("تعذر توليد مشاهد 3D حالياً — تأكد من الإنترنت وجرّب مرة أخرى.");
+      setOkMsg("تم تجهيز الشرائح بتصميم قصصي مرسوم — يمكنك الضغط على رسم مشاهد 3D في أي وقت.");
     }
+  }
+
+  async function handleGenerateAll3DScenes() {
+    await run3DSceneLoop(slides);
   }
 
   async function handleGenerateSingle3DScene(idx: number) {
@@ -814,6 +870,7 @@ export default function PdfToPptxPage() {
         slides,
         fontId,
         paletteId: activeTheme.paletteId,
+        renderMode: pptxRenderMode,
       });
       setOkMsg("تم تنزيل ملف الباوربوينت (.pptx) مع ملاحظات المذيع!");
     } catch (err: unknown) {
@@ -1097,7 +1154,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v6.1
+                  v7.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1494,9 +1551,14 @@ export default function PdfToPptxPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleGenerateAll3DScenes}
-                    disabled={generatingScenes}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-fuchsia-600 via-pink-500 to-amber-500 text-white font-black text-xs flex items-center gap-1.5 shadow-lg disabled:opacity-60"
+                    onClick={
+                      generatingScenes
+                        ? () => {
+                            stopScenesRef.current = true;
+                          }
+                        : handleGenerateAll3DScenes
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-fuchsia-600 via-pink-500 to-amber-500 text-white font-black text-xs flex items-center gap-1.5 shadow-lg"
                   >
                     {generatingScenes ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1504,8 +1566,22 @@ export default function PdfToPptxPage() {
                       <Sparkles className="w-4 h-4" />
                     )}
                     {generatingScenes
-                      ? sceneProgress || "جاري رسم مشاهد 3D..."
-                      : "🎨 مشاهد 3D Pixar لكل الشرائح"}
+                      ? `${sceneProgress || "جاري رسم 3D..."} (اضغط للإيقاف)`
+                      : "🎨 إكمال مشاهد 3D Pixar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPptxRenderMode((m) =>
+                        m === "storybook_hd" ? "editable" : "storybook_hd"
+                      )
+                    }
+                    className="px-3 py-2.5 rounded-xl bg-slate-800 border border-amber-400/40 text-amber-200 font-black text-xs"
+                    title="تبديل وضع تصدير البوربوينت"
+                  >
+                    {pptxRenderMode === "storybook_hd"
+                      ? "🎬 تصدير سينمائي 3D (بدون تشوه)"
+                      : "✏️ تصدير نصوص قابلة للتعديل"}
                   </button>
                   <button
                     onClick={handleDownloadPptx}

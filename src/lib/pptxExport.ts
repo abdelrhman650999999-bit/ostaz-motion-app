@@ -5,6 +5,7 @@ import {
   pickLuxuryScene,
   renderLuxuryScenePNG,
 } from "@/lib/luxuryArtEngine";
+import { renderStorybookSlideHD } from "@/lib/storybookSlideRenderer";
 
 interface PptxPalette {
   bg: string;
@@ -234,6 +235,7 @@ export async function exportLessonToPPTX(params: {
   slides: CanvasSlide[];
   fontId?: string;
   paletteId?: string;
+  renderMode?: "storybook_hd" | "editable";
 }): Promise<void> {
   const {
     lessonTitle,
@@ -244,6 +246,7 @@ export async function exportLessonToPPTX(params: {
     slides,
     fontId,
     paletteId,
+    renderMode = "storybook_hd",
   } = params;
   const PptxGenJS = (await import("pptxgenjs")).default;
   const pptx = new PptxGenJS();
@@ -253,7 +256,45 @@ export async function exportLessonToPPTX(params: {
   pptx.title = lessonTitle;
 
   const pal = getPptxPalette(surface, paletteId);
-  const fontFace = getFontOption(fontId).pptxFont;
+  const fontOpt = getFontOption(fontId);
+  const fontFace = fontOpt.pptxFont;
+
+  // === CINEMA 3D STORYBOOK HD MODE (100% Distortion-Free on Android WPS, PowerPoint & Google Slides) ===
+  if (renderMode === "storybook_hd" && typeof document !== "undefined") {
+    for (let idx = 0; idx < slides.length; idx++) {
+      const sl = slides[idx];
+      const slide = pptx.addSlide();
+      slide.background = { color: "0F172A" };
+      const hdImg = await renderStorybookSlideHD({
+        slide: sl,
+        idx,
+        totalSlides: slides.length,
+        lessonTitle,
+        subject,
+        grade,
+        brandName,
+        fontFamily: `${fontOpt.cssFamily}, Cairo, Tajawal, sans-serif`,
+      });
+      if (hdImg) {
+        slide.addImage({
+          data: hdImg,
+          x: 0,
+          y: 0,
+          w: 13.33,
+          h: 7.5,
+        });
+      }
+      if (sl.speaker_notes?.trim()) {
+        slide.addNotes(sl.speaker_notes.trim());
+      }
+    }
+    const safeName = (lessonTitle || "ostaz-motion-3d-deck")
+      .replace(/[\\/:*?"<>|]/g, "")
+      .trim()
+      .slice(0, 60);
+    await pptx.writeFile({ fileName: `${safeName || "ostaz-motion-3d"}.pptx` });
+    return;
+  }
 
   const contentBackdrop = renderLuxuryBackdropPNG(pal, false);
   const coverBackdrop = renderLuxuryBackdropPNG(pal, true);

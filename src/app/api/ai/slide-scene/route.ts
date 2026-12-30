@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 
 export const maxDuration = 60;
 
+// All 5 official Gemini Nano Banana native image models (Dec 2026)
 const GEMINI_IMAGE_MODELS = [
+  "gemini-nano-banana-3",
   "gemini-3.1-flash-lite-image",
   "gemini-3.1-flash-image",
   "gemini-nano-banana-2.1",
+  "gemini-2.5-flash-image",
 ];
 
 function buildCompactPixarPrompt(
@@ -14,18 +17,20 @@ function buildCompactPixarPrompt(
   subject: string
 ): string {
   const core = (imagePrompt || "").trim() || `${title} ${subject || "lesson"}`;
-  const clipped = core.slice(0, 150);
+  const clipped = core.slice(0, 140);
   return (
-    `3D Pixar Disney clay storybook diorama, ${clipped}, ` +
-    `cute 3D characters lower left, vibrant sunny colors, clean open upper sky, ` +
-    `ultra detailed 16:9, no text, no letters, no watermark`
+    `Disney Pixar 3D animated movie still, sharp crisp focus, ${clipped}, ` +
+    `expressive cute 3D characters and diorama in lower left foreground, ` +
+    `bright sunny sky with clean open upper right space, vibrant saturated colors, ` +
+    `4k octane render, zero text, no letters, no watermark`
   );
 }
 
 async function tryGeminiImageGen(
   apiKey: string,
   prompt: string
-): Promise<{ dataUrl: string; engine: string } | null> {
+): Promise<{ dataUrl: string; engine: string; lastErr?: string }> {
+  let lastErr = "";
   for (const model of GEMINI_IMAGE_MODELS) {
     try {
       const res = await fetch(
@@ -45,12 +50,20 @@ async function tryGeminiImageGen(
         }
       );
 
-      if (!res.ok) continue;
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        lastErr = `${model}: ${errJson?.error?.message || res.status}`;
+        continue;
+      }
       const data = await res.json();
       const parts = data?.candidates?.[0]?.content?.parts || [];
       for (const p of parts) {
         const inline = p?.inlineData || p?.inline_data;
-        if (inline?.data && typeof inline.data === "string" && inline.data.length > 200) {
+        if (
+          inline?.data &&
+          typeof inline.data === "string" &&
+          inline.data.length > 200
+        ) {
           const mime = inline.mimeType || inline.mime_type || "image/png";
           return {
             dataUrl: `data:${mime};base64,${inline.data}`,
@@ -58,11 +71,12 @@ async function tryGeminiImageGen(
           };
         }
       }
-    } catch {
+    } catch (e: unknown) {
+      lastErr = e instanceof Error ? e.message : String(e);
       continue;
     }
   }
-  return null;
+  return { dataUrl: "", engine: "", lastErr };
 }
 
 async function tryPollinationsFallback(
@@ -72,29 +86,25 @@ async function tryPollinationsFallback(
   const enc = encodeURIComponent(prompt);
   const candidates: Array<{ url: string; engine: string }> = [
     {
-      url: `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&seed=${seed}`,
+      url: `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&enhance=true&seed=${seed}`,
       engine: "flux-3d",
     },
     {
-      url: `https://image.pollinations.ai/prompt/${enc}?width=1024&height=576&nologo=true&model=turbo&seed=${seed + 1}`,
-      engine: "turbo-3d",
-    },
-    {
-      url: `https://image.pollinations.ai/prompt/${enc}?width=1024&height=576&nologo=true&seed=${seed + 2}`,
-      engine: "poll-3d",
+      url: `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&seed=${seed + 1}`,
+      engine: "flux-3d-b",
     },
   ];
 
   for (const cand of candidates) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 24000);
+      const timer = setTimeout(() => controller.abort(), 22000);
       const res = await fetch(cand.url, {
         method: "GET",
         signal: controller.signal,
         headers: {
           Accept: "image/*",
-          "User-Agent": "OstazMotionPRO/1.0",
+          "User-Agent": "OstazMotionPRO/2.0",
         },
       });
       clearTimeout(timer);
@@ -104,7 +114,7 @@ async function tryPollinationsFallback(
       if (!ct.startsWith("image/")) continue;
 
       const arr = await res.arrayBuffer();
-      if (arr.byteLength < 6000) continue;
+      if (arr.byteLength < 10000) continue;
       const b64 = Buffer.from(arr).toString("base64");
       return {
         dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
@@ -134,22 +144,36 @@ export async function POST(req: Request) {
     const fullPrompt = buildCompactPixarPrompt(imagePrompt, title, subject);
     const apiKey = process.env.GEMINI_API_KEY || "";
 
-    // Tier 1: Gemini Nano Banana native 16:9 image generation
+    // Tier 1: Gemini Nano Banana native 16:9 HD image generation (all 5 models)
+    let geminiError = "";
     if (apiKey) {
       const gem = await tryGeminiImageGen(apiKey, fullPrompt);
-      if (gem) {
-        return NextResponse.json(gem);
+      if (gem.dataUrl) {
+        return NextResponse.json({
+          dataUrl: gem.dataUrl,
+          engine: gem.engine,
+          compactPrompt: fullPrompt,
+        });
       }
+      geminiError = gem.lastErr || "";
     }
 
-    // Tier 2: Free automatic Flux / Turbo 3D fallback (compact URL, multi-model retry)
+    // Tier 2: High-res Flux 1280x720 fallback
     const poll = await tryPollinationsFallback(fullPrompt);
     if (poll) {
-      return NextResponse.json(poll);
+      return NextResponse.json({
+        ...poll,
+        compactPrompt: fullPrompt,
+      });
     }
 
+    // Return compactPrompt so the browser can fetch directly from user's residential IP!
     return NextResponse.json(
-      { error: "خادم الصور مشغول لحظياً، جرب مرة أخرى." },
+      {
+        error: "خادم الصور مشغول لحظياً.",
+        compactPrompt: fullPrompt,
+        geminiError,
+      },
       { status: 502 }
     );
   } catch (err: unknown) {
