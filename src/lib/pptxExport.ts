@@ -261,10 +261,20 @@ export async function exportLessonToPPTX(params: {
 
   // === CINEMA 3D STORYBOOK HD MODE (100% Distortion-Free on Android WPS, PowerPoint & Google Slides) ===
   if (renderMode === "storybook_hd" && typeof document !== "undefined") {
+    const deckScenes = slides
+      .map((s) =>
+        s.content && typeof s.content === "object"
+          ? String((s.content as Record<string, unknown>).sceneBgUrl || "")
+          : ""
+      )
+      .filter((u) => u.startsWith("data:image"));
+
     for (let idx = 0; idx < slides.length; idx++) {
       const sl = slides[idx];
       const slide = pptx.addSlide();
       slide.background = { color: "0F172A" };
+      const fallbackSceneBgUrl =
+        deckScenes.length > 0 ? deckScenes[idx % deckScenes.length] : "";
       const hdImg = await renderStorybookSlideHD({
         slide: sl,
         idx,
@@ -274,6 +284,7 @@ export async function exportLessonToPPTX(params: {
         grade,
         brandName,
         fontFamily: `${fontOpt.canvasFont}, Cairo, Tajawal, sans-serif`,
+        fallbackSceneBgUrl,
       });
       if (hdImg) {
         slide.addImage({

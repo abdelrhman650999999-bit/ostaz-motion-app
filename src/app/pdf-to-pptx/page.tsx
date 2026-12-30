@@ -318,6 +318,7 @@ export default function PdfToPptxPage() {
       grade,
       brandName,
       fontFamily: `${activeFont.canvasFont}, Cairo, Tajawal, sans-serif`,
+      fallbackSceneBgUrl: slides.map((s) => (s.content && typeof s.content === "object" ? String((s.content as Record<string, unknown>).sceneBgUrl || "") : "")).filter((u) => u.startsWith("data:image"))[selectedIdx % Math.max(1, slides.filter((s) => s.content && typeof s.content === "object" && String((s.content as Record<string, unknown>).sceneBgUrl || "").startsWith("data:image")).length)] || "",
     })
       .then((url) => {
         if (!cancelled && url) setPreviewHdUrl(url);
@@ -1220,7 +1221,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.8
+                  v7.9
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1746,7 +1747,7 @@ export default function PdfToPptxPage() {
                         type="button"
                         onClick={() => handleGenerateSingle3DScene(selectedIdx)}
                         disabled={generatingOneScene}
-                        className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-fuchsia-600/90 hover:bg-fuchsia-500 text-white text-[11px] font-black shadow-lg disabled:opacity-50"
+                        className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-amber-600 border border-white/20 text-white text-[10px] font-bold shadow-lg disabled:opacity-50"
                       >
                         {generatingOneScene ? "جاري الرسم..." : "🎨 إعادة رسم 3D"}
                       </button>

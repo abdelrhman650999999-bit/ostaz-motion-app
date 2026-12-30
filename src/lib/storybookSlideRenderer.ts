@@ -249,6 +249,7 @@ export async function renderStorybookSlideHD(params: {
   grade: string;
   brandName: string;
   fontFamily?: string;
+  fallbackSceneBgUrl?: string;
 }): Promise<string> {
   const {
     slide,
@@ -259,6 +260,7 @@ export async function renderStorybookSlideHD(params: {
     grade,
     brandName,
     fontFamily = "Cairo, Tajawal, sans-serif",
+    fallbackSceneBgUrl = "",
   } = params;
 
   if (typeof document === "undefined") return "";
@@ -281,15 +283,21 @@ export async function renderStorybookSlideHD(params: {
   ctx.imageSmoothingQuality = "high";
 
   const c = (slide.content || {}) as Record<string, unknown>;
-  const sceneBgUrl =
+  const ownSceneBgUrl =
     typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image")
       ? c.sceneBgUrl
       : "";
+  const sceneBgUrl =
+    ownSceneBgUrl ||
+    (fallbackSceneBgUrl && fallbackSceneBgUrl.startsWith("data:image")
+      ? fallbackSceneBgUrl
+      : "");
 
   const isCover = slide.layout === "cover";
   const isFullWidthLayout =
     slide.layout === "compare" ||
     slide.layout === "table" ||
+    slide.layout === "chart" ||
     slide.layout === "mindmap" ||
     slide.layout === "bilingual" ||
     slide.layout === "timeline" ||
@@ -540,10 +548,15 @@ export async function renderStorybookSlideHD(params: {
       });
     }
   } else if (slide.layout === "rule") {
-    const ruleText = String(c.rule || c.formula || subStr || titleStr);
-    const exampleText = String(c.example || c.note || "");
+    const rawRule = String(c.rule || c.formula || "").trim();
+    const notesText = String(slide.speaker_notes || "").trim();
+    const ruleText =
+      rawRule && rawRule !== subStr
+        ? rawRule
+        : notesText || subStr || titleStr;
+    const exampleText = String(c.example || c.note || "").trim();
 
-    const ruleH = exampleText ? availH * 0.56 : availH * 0.85;
+    const ruleH = exampleText ? availH * 0.54 : Math.min(availH * 0.72, 360);
     drawCinemaGlassCard(ctx, contentX, bodyTop, contentW, ruleH, {
       accentColor: "#F59E0B",
       accentSide: "right",
@@ -674,18 +687,20 @@ export async function renderStorybookSlideHD(params: {
     });
   } else if (slide.layout === "bilingual") {
     const arTitle = String(c.arTitle || titleStr);
-    const enTitle = String(c.enTitle || "");
-    const arText = String(c.arText || subStr);
-    const enText = String(c.enText || "");
+    const enTitle = String(c.enTitle || "English Concept");
+    const arText = String(c.arText || slide.speaker_notes || subStr || titleStr);
+    const enText = String(c.enText || "Key Terminology");
     const gap = 36;
     const colW = (contentW - gap) / 2;
+    const cardH = Math.min(availH, arText.length < 90 && enText.length < 90 ? 370 : availH);
+    const cardY = bodyTop + Math.max(0, (availH - cardH) / 2);
 
-    drawCinemaGlassCard(ctx, contentX + colW + gap, bodyTop, colW, availH, {
+    drawCinemaGlassCard(ctx, contentX + colW + gap, cardY, colW, cardH, {
       accentColor: "#F59E0B",
       accentSide: "top",
-      radius: 22,
+      radius: 24,
     });
-    drawAutoFitArabicText(ctx, arTitle, contentX + colW + gap + 28, bodyTop + 34, colW - 56, 70, {
+    drawAutoFitArabicText(ctx, arTitle, contentX + colW + gap + 32, cardY + 34, colW - 64, 72, {
       fontFamily,
       maxSize: 34,
       minSize: 22,
@@ -694,22 +709,24 @@ export async function renderStorybookSlideHD(params: {
       align: "right",
       weight: "900",
     });
-    drawAutoFitArabicText(ctx, arText, contentX + colW + gap + 28, bodyTop + 124, colW - 56, availH - 150, {
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fillRect(contentX + colW + gap + 32, cardY + 116, colW - 64, 1.5);
+    drawAutoFitArabicText(ctx, arText, contentX + colW + gap + 32, cardY + 132, colW - 64, cardH - 160, {
       fontFamily,
-      maxSize: 26,
+      maxSize: 32,
       minSize: 18,
-      maxLines: 6,
-      color: "#F1F5F9",
+      maxLines: 5,
+      color: "#FFFFFF",
       align: "right",
-      weight: "700",
+      weight: "800",
     });
 
-    drawCinemaGlassCard(ctx, contentX, bodyTop, colW, availH, {
+    drawCinemaGlassCard(ctx, contentX, cardY, colW, cardH, {
       accentColor: "#38BDF8",
       accentSide: "top",
-      radius: 22,
+      radius: 24,
     });
-    drawAutoFitArabicText(ctx, enTitle || "English Concept", contentX + 28, bodyTop + 34, colW - 56, 70, {
+    drawAutoFitArabicText(ctx, enTitle, contentX + 32, cardY + 34, colW - 64, 72, {
       fontFamily,
       maxSize: 32,
       minSize: 20,
@@ -718,14 +735,99 @@ export async function renderStorybookSlideHD(params: {
       align: "left",
       weight: "900",
     });
-    drawAutoFitArabicText(ctx, enText || "—", contentX + 28, bodyTop + 124, colW - 56, availH - 150, {
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fillRect(contentX + 32, cardY + 116, colW - 64, 1.5);
+    drawAutoFitArabicText(ctx, enText, contentX + 32, cardY + 132, colW - 64, cardH - 160, {
       fontFamily,
-      maxSize: 24,
-      minSize: 16,
-      maxLines: 6,
-      color: "#E2E8F0",
+      maxSize: 30,
+      minSize: 18,
+      maxLines: 5,
+      color: "#F1F5F9",
       align: "left",
       weight: "700",
+    });
+  } else if (slide.layout === "chart") {
+    // REAL APPLE KEYNOTE BAR CHART RENDERER
+    const rawData = Array.isArray(c.chartData)
+      ? (c.chartData as Array<{ label?: string; value?: number }>)
+      : [];
+    const data = rawData.length
+      ? rawData.slice(0, 6).map((d, i) => ({
+          label: String(d.label || `عنصر ${i + 1}`),
+          value: Number(d.value) || 0,
+        }))
+      : [
+          { label: "آسيا", value: 60 },
+          { label: "أفريقيا", value: 18 },
+          { label: "أوروبا", value: 10 },
+          { label: "الأمريكتان", value: 12 },
+        ];
+    const maxVal = Math.max(1, ...data.map((d) => Math.abs(d.value)));
+
+    drawCinemaGlassCard(ctx, contentX, bodyTop, contentW, availH, {
+      accentColor: "#F59E0B",
+      accentSide: "top",
+      radius: 24,
+    });
+
+    const padInner = 40;
+    const rowGap = 18;
+    const rowH = Math.min(82, (availH - padInner * 2 - rowGap * (data.length - 1)) / data.length);
+    const labelW = 280;
+    const valW = 130;
+    const trackW = contentW - padInner * 2 - labelW - valW - 36;
+    const barColors = [
+      ["#F59E0B", "#FDE047"],
+      ["#0284C7", "#38BDF8"],
+      ["#059669", "#34D399"],
+      ["#7C3AED", "#A78BFA"],
+      ["#EA580C", "#FB923C"],
+      ["#DB2777", "#F472B6"],
+    ];
+
+    data.forEach((d, i) => {
+      const ry = bodyTop + padInner + i * (rowH + rowGap);
+      const trackX = contentX + padInner + valW + 16;
+      const barH = Math.min(40, rowH - 18);
+      const barY = ry + (rowH - barH) / 2;
+
+      // Category label on right
+      drawAutoFitArabicText(ctx, d.label, contentX + contentW - padInner - labelW, ry, labelW, rowH, {
+        fontFamily,
+        maxSize: 25,
+        minSize: 16,
+        maxLines: 1,
+        color: "#F8FAFC",
+        align: "right",
+        weight: "800",
+      });
+
+      // Track background
+      drawRoundRect(ctx, trackX, barY, trackW, barH, barH / 2);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.fill();
+
+      // Animated-style gradient bar growing right-to-left
+      const ratio = Math.max(0.06, Math.abs(d.value) / maxVal);
+      const bw = Math.max(barH, trackW * ratio);
+      const [c1, c2] = barColors[i % barColors.length];
+      const bGrad = ctx.createLinearGradient(trackX + trackW, barY, trackX + trackW - bw, barY);
+      bGrad.addColorStop(0, c2);
+      bGrad.addColorStop(1, c1);
+      drawRoundRect(ctx, trackX + trackW - bw, barY, bw, barH, barH / 2);
+      ctx.fillStyle = bGrad;
+      ctx.fill();
+
+      // Numeric value pill on left
+      drawAutoFitArabicText(ctx, String(d.value), contentX + padInner, ry, valW, rowH, {
+        fontFamily,
+        maxSize: 26,
+        minSize: 17,
+        maxLines: 1,
+        color: c2,
+        align: "center",
+        weight: "900",
+      });
     });
   } else if (slide.layout === "mindmap") {
     const center = String(c.center || titleStr);
@@ -807,13 +909,23 @@ export async function renderStorybookSlideHD(params: {
     });
   } else {
     // DEFAULT: BULLETS / TIMELINE — Clean Editorial Frosted Glass Stack on Right
-    const bullets = extractStringArray(c.bullets || c.items || c.points || c.steps).slice(0, 5);
+    let bullets = extractStringArray(c.bullets || c.items || c.points || c.steps).slice(0, 5);
+    if (bullets.length <= 1 && slide.speaker_notes && slide.speaker_notes.trim().length > 24) {
+      const extra = slide.speaker_notes
+        .split(/[.،!\n]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 10 && !bullets.includes(s));
+      bullets = [...bullets, ...extra].slice(0, 4);
+    }
     const list = bullets.length ? bullets : [subStr || titleStr];
     const rowGap = 16;
-    const rowH = Math.min(118, (availH - rowGap * (list.length - 1)) / list.length);
+    const maxCardH = list.length <= 2 ? 156 : 118;
+    const rowH = Math.min(maxCardH, (availH - rowGap * (list.length - 1)) / list.length);
+    const totalStackH = list.length * rowH + (list.length - 1) * rowGap;
+    const startStackY = bodyTop + Math.max(0, (availH - totalStackH) / 2);
 
     list.forEach((b, i) => {
-      const by = bodyTop + i * (rowH + rowGap);
+      const by = startStackY + i * (rowH + rowGap);
       drawCinemaGlassCard(ctx, contentX, by, contentW, rowH, {
         accentColor: i % 2 === 0 ? "#F59E0B" : "#38BDF8",
         accentSide: "right",
