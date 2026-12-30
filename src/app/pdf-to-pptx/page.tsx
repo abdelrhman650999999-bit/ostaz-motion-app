@@ -695,70 +695,28 @@ export default function PdfToPptxPage() {
     }
   }
 
-  function fetchBrowserDirectPixarScene(promptStr: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const seed = Math.floor(Math.random() * 999999);
-      const enc = encodeURIComponent(promptStr.slice(0, 260));
-      const imgUrl = `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&enhance=true&seed=${seed}`;
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      const timer = setTimeout(() => {
-        img.src = "";
-        reject(new Error("انتهت مهلة تحميل المشهد"));
-      }, 28000);
-      img.onload = () => {
-        clearTimeout(timer);
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = 1280;
-          canvas.height = 720;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            reject(new Error("تعذر معالجة الصورة"));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, 1280, 720);
-          resolve(canvas.toDataURL("image/jpeg", 0.88));
-        } catch {
-          reject(new Error("تعذر تحويل الصورة"));
-        }
-      };
-      img.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error("تعذر تحميل الصورة من السيرفر"));
-      };
-      img.src = imgUrl;
-    });
-  }
-
   async function generateSceneForSlide(sl: DeckSlide): Promise<string> {
     const promptText = String(
       (sl.content as Record<string, unknown>)?.imagePrompt ||
         `${sl.title} ${sl.subtitle || ""}`
     );
-    let compactPrompt = `Disney Pixar 3D animated movie still, sharp crisp focus, ${promptText.slice(0, 140)}, expressive cute 3D characters lower left, sunny bright sky upper right, vibrant colors, zero text, no letters`;
-    try {
-      const res = await fetch("/api/ai/slide-scene", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          imagePrompt: promptText,
-          title: sl.title,
-          subject,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (data?.compactPrompt) {
-        compactPrompt = String(data.compactPrompt);
-      }
-      if (res.ok && data?.dataUrl) {
-        return String(data.dataUrl);
-      }
-    } catch {
-      // Fall through to browser-direct IP fetch
+    const res = await fetch("/api/ai/slide-scene", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        imagePrompt: promptText,
+        title: sl.title,
+        subject,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.dataUrl) {
+      return String(data.dataUrl);
     }
-    // Tier 3: Direct from user's own browser IP (bypasses Vercel shared IP rate limits!)
-    return await fetchBrowserDirectPixarScene(compactPrompt);
+    if (data?.code === "NO_IMAGE_QUOTA" || res.status === 402) {
+      throw new Error("NO_IMAGE_QUOTA:" + String(data?.error || "يلزم مفتاح صور مجاني HF_TOKEN."));
+    }
+    throw new Error(String(data?.error || "تعذر توليد مشهد 3D"));
   }
 
   async function run3DSceneLoop(targetSlides: DeckSlide[]) {
@@ -788,15 +746,24 @@ export default function PdfToPptxPage() {
         `🎨 رسم مشهد 3D Pixar للشريحة ${i + 1} من ${total} (جاهز ${okCount})...`
       );
       let url = "";
+      let quotaStopped = false;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (stopScenesRef.current) break;
         try {
           url = await generateSceneForSlide(targetSlides[i]);
           if (url) break;
-        } catch {
-          if (attempt === 0) await sleep(1800);
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : "";
+          if (msg.startsWith("NO_IMAGE_QUOTA:")) {
+            setErrMsg(msg.replace("NO_IMAGE_QUOTA:", ""));
+            stopScenesRef.current = true;
+            quotaStopped = true;
+            break;
+          }
+          if (attempt === 0) await sleep(1500);
         }
       }
+      if (quotaStopped) break;
       if (url) {
         okCount += 1;
         setSlides((prev) =>
@@ -1154,7 +1121,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.0
+                  v7.1
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

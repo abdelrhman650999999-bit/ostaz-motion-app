@@ -37,17 +37,74 @@ function normalizeSlide(
   if (!allowCover && layout === "cover") {
     layout = "bullets";
   }
-  const content =
+  const content: Record<string, unknown> =
     raw?.content && typeof raw.content === "object"
-      ? (raw.content as Record<string, unknown>)
+      ? { ...(raw.content as Record<string, unknown>) }
       : {};
+  const titleStr = String(raw?.title || (idx === 0 ? "غلاف العرض" : `شريحة ${idx + 1}`));
+  const subtitleStr = String(raw?.subtitle || "");
+  const notesStr = String(raw?.speaker_notes || "");
+
+  // Prevent empty rule or compare boxes!
+  if (layout === "rule") {
+    const rText = String(content.rule || content.formula || content.ruleMain || subtitleStr || titleStr).trim();
+    content.rule = rText;
+    content.formula = rText;
+    if (!content.example && content.ruleNote) {
+      content.example = String(content.ruleNote);
+    }
+  } else if (layout === "compare") {
+    const rItems = Array.isArray(content.rightItems)
+      ? content.rightItems
+      : Array.isArray(content.right)
+      ? content.right
+      : [];
+    const lItems = Array.isArray(content.leftItems)
+      ? content.leftItems
+      : Array.isArray(content.left)
+      ? content.left
+      : [];
+    if (rItems.length === 0 && lItems.length === 0) {
+      layout = "bullets";
+      const fallbackPts = notesStr
+        .split(/[.،!
+]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 8)
+        .slice(0, 4);
+      content.bullets = fallbackPts.length > 0 ? fallbackPts : [subtitleStr || titleStr];
+    } else {
+      content.rightItems = rItems;
+      content.leftItems = lItems;
+    }
+  } else if (layout === "bullets") {
+    const bItems = Array.isArray(content.bullets)
+      ? content.bullets
+      : Array.isArray(content.items)
+      ? content.items
+      : Array.isArray(content.points)
+      ? content.points
+      : [];
+    if (bItems.length === 0) {
+      const fallbackPts = notesStr
+        .split(/[.،!
+]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 8)
+        .slice(0, 4);
+      content.bullets = fallbackPts.length > 0 ? fallbackPts : [subtitleStr || titleStr];
+    } else {
+      content.bullets = bItems;
+    }
+  }
+
   return {
     layout,
     duration: Math.min(18, Math.max(4, Number(raw?.duration) || (idx === 0 ? 5 : 7))),
-    title: String(raw?.title || (idx === 0 ? "غلاف العرض" : `شريحة ${idx + 1}`)),
-    subtitle: String(raw?.subtitle || ""),
+    title: titleStr,
+    subtitle: subtitleStr,
     icon: String(raw?.icon || (idx === 0 ? "sparkles" : "bulb")),
-    speaker_notes: String(raw?.speaker_notes || ""),
+    speaker_notes: notesStr,
     content,
   };
 }

@@ -79,52 +79,77 @@ async function tryGeminiImageGen(
   return { dataUrl: "", engine: "", lastErr };
 }
 
-async function tryPollinationsFallback(
+async function tryHuggingFaceFlux(
+  hfToken: string,
   prompt: string
 ): Promise<{ dataUrl: string; engine: string } | null> {
-  const seed = Math.floor(Math.random() * 999999);
-  const enc = encodeURIComponent(prompt);
-  const candidates: Array<{ url: string; engine: string }> = [
-    {
-      url: `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&enhance=true&seed=${seed}`,
-      engine: "flux-3d",
-    },
-    {
-      url: `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&seed=${seed + 1}`,
-      engine: "flux-3d-b",
-    },
-  ];
-
-  for (const cand of candidates) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 22000);
-      const res = await fetch(cand.url, {
-        method: "GET",
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 35000);
+    const res = await fetch(
+      "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+      {
+        method: "POST",
         signal: controller.signal,
         headers: {
-          Accept: "image/*",
-          "User-Agent": "OstazMotionPRO/2.0",
+          Authorization: `Bearer ${hfToken}`,
+          "Content-Type": "application/json",
+          Accept: "image/jpeg",
         },
-      });
-      clearTimeout(timer);
-
-      if (!res.ok) continue;
-      const ct = res.headers.get("content-type") || "image/jpeg";
-      if (!ct.startsWith("image/")) continue;
-
-      const arr = await res.arrayBuffer();
-      if (arr.byteLength < 10000) continue;
-      const b64 = Buffer.from(arr).toString("base64");
-      return {
-        dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
-        engine: cand.engine,
-      };
-    } catch {
-      continue;
-    }
+        body: JSON.stringify({
+          inputs: prompt,
+          parameters: { width: 1024, height: 576 },
+        }),
+      }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const ct = res.headers.get("content-type") || "image/jpeg";
+    if (!ct.startsWith("image/")) return null;
+    const arr = await res.arrayBuffer();
+    if (arr.byteLength < 8000) return null;
+    const b64 = Buffer.from(arr).toString("base64");
+    return {
+      dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
+      engine: "hf-flux-schnell",
+    };
+  } catch {
+    return null;
   }
-  return null;
+}
+
+async function tryPollinationsWithKey(
+  pollKey: string,
+  prompt: string
+): Promise<{ dataUrl: string; engine: string } | null> {
+  try {
+    const seed = Math.floor(Math.random() * 999999);
+    const enc = encodeURIComponent(prompt);
+    const url = `https://gen.pollinations.ai/image/${enc}?width=1280&height=720&model=flux&nologo=true&seed=${seed}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 28000);
+    const res = await fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${pollKey}`,
+        Accept: "image/*",
+      },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const ct = res.headers.get("content-type") || "image/jpeg";
+    if (!ct.startsWith("image/")) return null;
+    const arr = await res.arrayBuffer();
+    if (arr.byteLength < 10000) return null;
+    const b64 = Buffer.from(arr).toString("base64");
+    return {
+      dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
+      engine: "pollinations-pro",
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function POST(req: Request) {
@@ -143,6 +168,8 @@ export async function POST(req: Request) {
 
     const fullPrompt = buildCompactPixarPrompt(imagePrompt, title, subject);
     const apiKey = process.env.GEMINI_API_KEY || "";
+    const hfToken = process.env.HF_TOKEN || "";
+    const pollKey = process.env.POLLINATIONS_API_KEY || "";
 
     // Tier 1: Gemini Nano Banana native 16:9 HD image generation (all 5 models)
     let geminiError = "";
@@ -152,29 +179,35 @@ export async function POST(req: Request) {
         return NextResponse.json({
           dataUrl: gem.dataUrl,
           engine: gem.engine,
-          compactPrompt: fullPrompt,
         });
       }
       geminiError = gem.lastErr || "";
     }
 
-    // Tier 2: High-res Flux 1280x720 fallback
-    const poll = await tryPollinationsFallback(fullPrompt);
-    if (poll) {
-      return NextResponse.json({
-        ...poll,
-        compactPrompt: fullPrompt,
-      });
+    // Tier 2: Hugging Face Free Inference API (FLUX.1-schnell) — ZERO watermarks, ZERO bee banner!
+    if (hfToken) {
+      const hf = await tryHuggingFaceFlux(hfToken, fullPrompt);
+      if (hf) {
+        return NextResponse.json(hf);
+      }
     }
 
-    // Return compactPrompt so the browser can fetch directly from user's residential IP!
+    // Tier 3: Authenticated Pollinations API key ONLY (NEVER anonymous bee-banner endpoint!)
+    if (pollKey) {
+      const poll = await tryPollinationsWithKey(pollKey, fullPrompt);
+      if (poll) {
+        return NextResponse.json(poll);
+      }
+    }
+
     return NextResponse.json(
       {
-        error: "خادم الصور مشغول لحظياً.",
-        compactPrompt: fullPrompt,
+        code: "NO_IMAGE_QUOTA",
+        error:
+          "مفتاح Gemini الحالي مجاني للنصوص فقط ولا يشمل توليد صور 3D. أضف مفتاح HF_TOKEN المجاني (من Hugging Face) في إعدادات Vercel لتفعيل رسوم 3D Pixar لكل الشرائح بدون علامة مائية.",
         geminiError,
       },
-      { status: 502 }
+      { status: 402 }
     );
   } catch (err: unknown) {
     return NextResponse.json(
