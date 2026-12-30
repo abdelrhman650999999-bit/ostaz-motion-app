@@ -640,7 +640,7 @@ export default function PdfToPptxPage() {
   async function handleGenerateAll3DScenes() {
     if (slides.length === 0 || generatingScenes) return;
     setGeneratingScenes(true);
-    setError("");
+    setErrMsg("");
     setOkMsg("");
     let done = 0;
     let okCount = 0;
@@ -680,14 +680,14 @@ export default function PdfToPptxPage() {
     if (okCount > 0) {
       setOkMsg(`تم رسم ${okCount} مشهد 3D Pixar فاخر بنجاح! نزّل البوربوينت الآن.`);
     } else {
-      setError("تعذر توليد مشاهد 3D حالياً — تأكد من الإنترنت وجرّب مرة أخرى.");
+      setErrMsg("تعذر توليد مشاهد 3D حالياً — تأكد من الإنترنت وجرّب مرة أخرى.");
     }
   }
 
   async function handleGenerateSingle3DScene(idx: number) {
     if (!slides[idx] || generatingOneScene) return;
     setGeneratingOneScene(true);
-    setError("");
+    setErrMsg("");
     try {
       const url = await generateSceneForSlide(slides[idx]);
       setSlides((prev) =>
@@ -702,7 +702,7 @@ export default function PdfToPptxPage() {
       );
       setOkMsg(`تم رسم مشهد 3D Pixar للشريحة #${idx + 1} بنجاح!`);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "تعذر رسم مشهد 3D لهذه الشريحة.");
+      setErrMsg(e instanceof Error ? e.message : "تعذر رسم مشهد 3D لهذه الشريحة.");
     } finally {
       setGeneratingOneScene(false);
     }
