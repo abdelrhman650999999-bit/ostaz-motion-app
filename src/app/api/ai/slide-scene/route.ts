@@ -8,20 +8,17 @@ const GEMINI_IMAGE_MODELS = [
   "gemini-nano-banana-2.1",
 ];
 
-function buildPixarPrompt(
+function buildCompactPixarPrompt(
   imagePrompt: string,
   title: string,
   subject: string
 ): string {
-  const core = (imagePrompt || "").trim() || `${title} (${subject || "educational lesson"})`;
+  const core = (imagePrompt || "").trim() || `${title} ${subject || "lesson"}`;
+  const clipped = core.slice(0, 150);
   return (
-    `3D Pixar Disney clay storybook diorama educational illustration. ` +
-    `Scene: ${core}. ` +
-    `Rich vibrant saturated colors, cute expressive 3D stylized characters and detailed miniature props in a lush scenic environment, ` +
-    `warm golden cinematic lighting, soft studio depth of field, ` +
-    `keep the upper 35% of the frame cleaner and brighter sky or soft backdrop for placing Arabic presentation text cards, ` +
-    `characters and main action positioned in the lower and side foreground, ` +
-    `ultra sharp 16:9 widescreen composition, strictly NO text, NO letters, NO Arabic words, NO numbers, NO watermarks.`
+    `3D Pixar Disney clay storybook diorama, ${clipped}, ` +
+    `cute 3D characters lower left, vibrant sunny colors, clean open upper sky, ` +
+    `ultra detailed 16:9, no text, no letters, no watermark`
   );
 }
 
@@ -72,19 +69,33 @@ async function tryPollinationsFallback(
   prompt: string
 ): Promise<{ dataUrl: string; engine: string } | null> {
   const seed = Math.floor(Math.random() * 999999);
-  const urls = [
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&nologo=true&enhance=true&model=flux&seed=${seed}`,
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=576&nologo=true&seed=${seed}`,
+  const enc = encodeURIComponent(prompt);
+  const candidates: Array<{ url: string; engine: string }> = [
+    {
+      url: `https://image.pollinations.ai/prompt/${enc}?width=1280&height=720&nologo=true&model=flux&seed=${seed}`,
+      engine: "flux-3d",
+    },
+    {
+      url: `https://image.pollinations.ai/prompt/${enc}?width=1024&height=576&nologo=true&model=turbo&seed=${seed + 1}`,
+      engine: "turbo-3d",
+    },
+    {
+      url: `https://image.pollinations.ai/prompt/${enc}?width=1024&height=576&nologo=true&seed=${seed + 2}`,
+      engine: "poll-3d",
+    },
   ];
 
-  for (const url of urls) {
+  for (const cand of candidates) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 28000);
-      const res = await fetch(url, {
+      const timer = setTimeout(() => controller.abort(), 24000);
+      const res = await fetch(cand.url, {
         method: "GET",
         signal: controller.signal,
-        headers: { Accept: "image/*" },
+        headers: {
+          Accept: "image/*",
+          "User-Agent": "OstazMotionPRO/1.0",
+        },
       });
       clearTimeout(timer);
 
@@ -93,11 +104,11 @@ async function tryPollinationsFallback(
       if (!ct.startsWith("image/")) continue;
 
       const arr = await res.arrayBuffer();
-      if (arr.byteLength < 5000) continue;
+      if (arr.byteLength < 6000) continue;
       const b64 = Buffer.from(arr).toString("base64");
       return {
         dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
-        engine: "flux-3d",
+        engine: cand.engine,
       };
     } catch {
       continue;
@@ -120,7 +131,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const fullPrompt = buildPixarPrompt(imagePrompt, title, subject);
+    const fullPrompt = buildCompactPixarPrompt(imagePrompt, title, subject);
     const apiKey = process.env.GEMINI_API_KEY || "";
 
     // Tier 1: Gemini Nano Banana native 16:9 image generation
@@ -131,14 +142,14 @@ export async function POST(req: Request) {
       }
     }
 
-    // Tier 2: Free automatic Flux 3D fallback (zero API key needed, zero CORS)
+    // Tier 2: Free automatic Flux / Turbo 3D fallback (compact URL, multi-model retry)
     const poll = await tryPollinationsFallback(fullPrompt);
     if (poll) {
       return NextResponse.json(poll);
     }
 
     return NextResponse.json(
-      { error: "تعذر توليد مشهد 3D حالياً، جرب مرة أخرى بعد ثوانٍ." },
+      { error: "خادم الصور مشغول لحظياً، جرب مرة أخرى." },
       { status: 502 }
     );
   } catch (err: unknown) {

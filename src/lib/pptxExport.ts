@@ -91,10 +91,20 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 /**
- * Generates a rich, high-resolution luxury backdrop PNG (1280x720) with
- * multi-stop radial spotlights, subtle dot grid, diagonal silk light beams,
- * and corner geometric filigree frames. Cached once per export for zero lag.
+ * Dynamic font sizing so Arabic text NEVER overflows or clips out of a card.
  */
+function fitFont(
+  text: string,
+  baseSize: number,
+  maxCharsAtBase: number,
+  minSize: number
+): number {
+  const len = (text || "").trim().length;
+  if (len <= maxCharsAtBase) return baseSize;
+  const ratio = maxCharsAtBase / len;
+  return Math.max(minSize, Math.round(baseSize * Math.pow(ratio, 0.55)));
+}
+
 function renderLuxuryBackdropPNG(pal: PptxPalette, isCover: boolean): string {
   if (typeof document === "undefined") return "";
   try {
@@ -106,119 +116,54 @@ function renderLuxuryBackdropPNG(pal: PptxPalette, isCover: boolean): string {
     const ctx = canvas.getContext("2d");
     if (!ctx) return "";
 
-    // Base rich gradient
     const bgGrad = ctx.createLinearGradient(0, 0, w, h);
     bgGrad.addColorStop(0, `#${pal.bg}`);
     bgGrad.addColorStop(1, `#${pal.bgDeep}`);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Ambient radial spotlight (top-right warm accent)
     const glow1 = ctx.createRadialGradient(
       w * 0.85,
       h * 0.14,
       20,
       w * 0.85,
       h * 0.14,
-      isCover ? 680 : 540
+      isCover ? 680 : 520
     );
-    glow1.addColorStop(0, hexToRgba(pal.accent, pal.isDark ? (isCover ? 0.30 : 0.18) : 0.14));
+    glow1.addColorStop(0, hexToRgba(pal.accent, pal.isDark ? (isCover ? 0.28 : 0.16) : 0.12));
     glow1.addColorStop(1, hexToRgba(pal.accent, 0));
     ctx.fillStyle = glow1;
     ctx.fillRect(0, 0, w, h);
 
-    // Secondary radial spotlight (bottom-left cool accent2)
     const glow2 = ctx.createRadialGradient(
       w * 0.15,
       h * 0.84,
       20,
       w * 0.15,
       h * 0.84,
-      isCover ? 620 : 500
+      isCover ? 600 : 480
     );
-    glow2.addColorStop(0, hexToRgba(pal.accent2, pal.isDark ? (isCover ? 0.28 : 0.16) : 0.13));
+    glow2.addColorStop(0, hexToRgba(pal.accent2, pal.isDark ? (isCover ? 0.25 : 0.14) : 0.11));
     glow2.addColorStop(1, hexToRgba(pal.accent2, 0));
     ctx.fillStyle = glow2;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle diagonal glass light beams
-    ctx.save();
-    ctx.translate(w * 0.5, h * 0.5);
-    ctx.rotate(-0.32);
-    const beam = ctx.createLinearGradient(-w, -80, w, 80);
-    beam.addColorStop(0, hexToRgba(pal.accent, 0));
-    beam.addColorStop(0.5, hexToRgba(pal.isDark ? "FFFFFF" : pal.accent, pal.isDark ? 0.045 : 0.05));
-    beam.addColorStop(1, hexToRgba(pal.accent2, 0));
-    ctx.fillStyle = beam;
-    ctx.fillRect(-w, -90, w * 2, 110);
-    ctx.fillRect(-w, 120, w * 2, 55);
-    ctx.restore();
-
-    // Architectural dot grid pattern
-    ctx.fillStyle = pal.isDark ? "rgba(255,255,255,0.055)" : "rgba(15,23,42,0.055)";
-    const step = 44;
-    for (let gx = 28; gx < w; gx += step) {
-      for (let gy = 28; gy < h; gy += step) {
+    ctx.fillStyle = pal.isDark ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.045)";
+    for (let gx = 28; gx < w; gx += 46) {
+      for (let gy = 28; gy < h; gy += 46) {
         ctx.beginPath();
-        ctx.arc(gx, gy, 1.35, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 1.3, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Decorative corner concentric arcs
-    ctx.strokeStyle = hexToRgba(pal.accent, pal.isDark ? 0.16 : 0.14);
-    ctx.lineWidth = 1.5;
-    for (let r = 80; r <= 200; r += 40) {
-      ctx.beginPath();
-      ctx.arc(w, 0, r, Math.PI * 0.5, Math.PI);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = hexToRgba(pal.accent2, pal.isDark ? 0.15 : 0.13);
-    for (let r = 80; r <= 180; r += 40) {
-      ctx.beginPath();
-      ctx.arc(0, h, r, -Math.PI * 0.5, 0);
-      ctx.stroke();
-    }
-
-    // Luxury border frame on cover slide
     if (isCover) {
       ctx.strokeStyle = hexToRgba(pal.accent, 0.55);
       ctx.lineWidth = 3;
-      ctx.strokeRect(26, 26, w - 52, h - 52);
-
+      ctx.strokeRect(24, 24, w - 48, h - 48);
       ctx.strokeStyle = hexToRgba(pal.accent2, 0.35);
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(38, 38, w - 76, h - 76);
-
-      // Corner accent brackets
-      const bLen = 46;
-      ctx.strokeStyle = `#${pal.accent}`;
-      ctx.lineWidth = 5;
-      const corners = [
-        [26, 26, 1, 1],
-        [w - 26, 26, -1, 1],
-        [26, h - 26, 1, -1],
-        [w - 26, h - 26, -1, -1],
-      ];
-      corners.forEach(([cx, cy, dx, dy]) => {
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + dy * bLen);
-        ctx.lineTo(cx, cy);
-        ctx.lineTo(cx + dx * bLen, cy);
-        ctx.stroke();
-      });
-
-      // Soft golden bokeh sparkles
-      const dots = [
-        [160, 120, 4], [240, 210, 2.5], [1080, 150, 4.5],
-        [1140, 560, 3.5], [960, 610, 2.5], [320, 600, 3.5],
-      ];
-      dots.forEach(([dx, dy, dr], idx) => {
-        ctx.fillStyle = hexToRgba(idx % 2 === 0 ? pal.accent : pal.accent2, 0.55);
-        ctx.beginPath();
-        ctx.arc(dx, dy, dr, 0, Math.PI * 2);
-        ctx.fill();
-      });
+      ctx.strokeRect(36, 36, w - 72, h - 72);
     }
 
     return canvas.toDataURL("image/png");
@@ -252,12 +197,8 @@ function getLayoutBadgeLabel(layout: string, subject: string): string {
   }
 }
 
-function normalizeTimelineStep(
-  raw: unknown
-): { year: string; text: string } {
-  if (typeof raw === "string") {
-    return { year: "", text: raw };
-  }
+function normalizeTimelineStep(raw: unknown): { year: string; text: string } {
+  if (typeof raw === "string") return { year: "", text: raw };
   if (raw && typeof raw === "object") {
     const obj = raw as Record<string, unknown>;
     const year = String(obj.year || obj.date || obj.phase || obj.label || "").trim();
@@ -266,6 +207,22 @@ function normalizeTimelineStep(
     return { year: "", text: text || year || "" };
   }
   return { year: "", text: String(raw || "") };
+}
+
+function extractStringArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (item && typeof item === "object") {
+        const o = item as Record<string, unknown>;
+        const k = String(o.title || o.label || o.year || "").trim();
+        const v = String(o.text || o.desc || o.description || o.value || "").trim();
+        return k && v ? `${k}: ${v}` : v || k;
+      }
+      return String(item || "").trim();
+    })
+    .filter(Boolean);
 }
 
 export async function exportLessonToPPTX(params: {
@@ -298,14 +255,14 @@ export async function exportLessonToPPTX(params: {
   const pal = getPptxPalette(surface, paletteId);
   const fontFace = getFontOption(fontId).pptxFont;
 
-  // Render & cache luxury multi-stop canvas backdrops once per deck
   const contentBackdrop = renderLuxuryBackdropPNG(pal, false);
   const coverBackdrop = renderLuxuryBackdropPNG(pal, true);
 
   slides.forEach((sl, idx) => {
     const slide = pptx.addSlide();
     const isCover = sl.layout === "cover";
-    const c = sl.content || {};
+    const c = (sl.content || {}) as Record<string, unknown>;
+
     const sceneBgUrl =
       typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image")
         ? c.sceneBgUrl
@@ -313,17 +270,22 @@ export async function exportLessonToPPTX(params: {
     const isStorybook = Boolean(sceneBgUrl);
     const bgData = sceneBgUrl || (isCover ? coverBackdrop : contentBackdrop);
 
+    // Always set solid color fallback + full-bleed background image via addImage (100% reliable on WPS/Mobile/PowerPoint!)
+    slide.background = { color: pal.bg };
     if (bgData) {
-      slide.background = { data: bgData };
-    } else {
-      slide.background = { color: pal.bg };
+      slide.addImage({
+        data: bgData,
+        x: 0,
+        y: 0,
+        w: 13.33,
+        h: 7.5,
+      });
     }
 
-    // In 3D Pixar Storybook mode, use warm parchment cards & dark readable ink over the rich 3D scene
     const effPal: PptxPalette = isStorybook
       ? {
           ...pal,
-          ink: "1E293B",
+          ink: "0F172A",
           sub: "7C2D12",
           cardBg: "FFFDF5",
           cardAlt: "FEF3C7",
@@ -358,74 +320,8 @@ export async function exportLessonToPPTX(params: {
       accent2: slideAccent2,
     };
 
-    // Top broadcast progress bar (on all non-cover slides)
-    if (!isCover) {
-      const progressW = Math.max(0.5, ((idx + 1) / Math.max(1, slides.length)) * 13.33);
-      slide.addShape(pptx.ShapeType.rect, {
-        x: 0,
-        y: 0,
-        w: 13.33,
-        h: 0.09,
-        fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-        line: { color: pal.cardAlt, width: 0 },
-      });
-      slide.addShape(pptx.ShapeType.rect, {
-        x: 13.33 - progressW,
-        y: 0,
-        w: progressW,
-        h: 0.09,
-        fill: { color: slideAccent },
-        line: { color: slideAccent, width: 0 },
-      });
-
-      // Top-right subject pill badge
-      const topLabel = subject || brandName || "أستاذ موشن PRO";
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: 9.6,
-        y: 0.22,
-        w: 3.25,
-        h: 0.36,
-        fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-        line: { color: slideAccent, width: 1 },
-      });
-      slide.addText(topLabel, {
-        x: 9.7,
-        y: 0.24,
-        w: 3.05,
-        h: 0.32,
-        fontSize: 11,
-        bold: true,
-        color: slideAccent,
-        fontFace,
-        align: "center",
-        rtlMode: true,
-      });
-
-      // Top-left slide counter pill
-      const numStr = `${String(idx + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: 0.5,
-        y: 0.22,
-        w: 1.35,
-        h: 0.36,
-        fill: { color: slideAccent },
-        line: { color: slideAccent, width: 0 },
-      });
-      slide.addText(numStr, {
-        x: 0.5,
-        y: 0.24,
-        w: 1.35,
-        h: 0.32,
-        fontSize: 11,
-        bold: true,
-        color: pal.isDark ? "0B1120" : "FFFFFF",
-        fontFace,
-        align: "center",
-      });
-    }
-
+    // === COVER SLIDE ===
     if (isCover) {
-      // === LUXURY ILLUSTRATED COVER SLIDE ===
       const heroArt = isStorybook
         ? imgData
         : imgData ||
@@ -442,1081 +338,52 @@ export async function exportLessonToPPTX(params: {
             false
           );
 
-      // Storybook carved parchment title card backing on cover so title pops cleanly over 3D Pixar art
       if (isStorybook) {
+        // Perfectly contained warm storybook plaque at upper-center (leaves bottom 3D characters visible!)
         slide.addShape(pptx.ShapeType.roundRect, {
-          x: 1.4,
-          y: 0.9,
-          w: 10.53,
-          h: 4.15,
-          fill: { color: "FFFDF5", transparency: 14 },
-          line: { color: "D97706", width: 3 },
+          x: 1.65,
+          y: 0.65,
+          w: 10.03,
+          h: 3.95,
+          fill: { color: "FFFDF5", transparency: 10 },
+          line: { color: "B45309", width: 3 },
         });
       }
 
-      if (heroArt) {
+      if (heroArt && !isStorybook) {
         slide.addImage({
           data: heroArt,
-          x: 0.85,
+          x: 0.75,
           y: 1.55,
-          w: 4.2,
-          h: 4.2,
-          sizing: { type: "contain", w: 4.2, h: 4.2 },
+          w: 4.3,
+          h: 4.3,
+          sizing: { type: "contain", w: 4.3, h: 4.3 },
         });
       }
 
-      const rightX = heroArt ? 5.35 : 1.0;
-      const rightW = heroArt ? 7.2 : 11.3;
-      const alignDir = heroArt ? "right" : "center";
-
-      // Subject + Grade Golden Pill
+      const titleStr = formatScientificText(sl.title || lessonTitle);
+      const subStr = formatScientificText(sl.subtitle || `${subject} • ${grade}`);
       const coverMeta =
         [subject, grade].filter(Boolean).join("  •  ") ||
         brandName ||
         "أستاذ موشن PRO";
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: heroArt ? 7.45 : 4.15,
-        y: 1.35,
-        w: 5.1,
-        h: 0.54,
-        fill: { color: pal.accent },
-        line: { color: pal.accent, width: 0 },
-      });
-      slide.addText(`✦  ${coverMeta}`, {
-        x: heroArt ? 7.55 : 4.25,
-        y: 1.38,
-        w: 4.9,
-        h: 0.48,
-        fontSize: 14,
-        bold: true,
-        color: pal.isDark ? "0B1120" : "FFFFFF",
-        fontFace,
-        align: "center",
-        rtlMode: true,
-      });
 
-      // Main Hero Title
-      slide.addText(formatScientificText(sl.title || lessonTitle), {
-        x: rightX,
-        y: 2.15,
-        w: rightW,
-        h: 1.85,
-        fontSize: 38,
-        bold: true,
-        color: effPal.ink,
-        fontFace,
-        align: alignDir,
-        valign: "middle",
-        rtlMode: true,
-      });
-
-      // Dual-color luxury divider bar
-      slide.addShape(pptx.ShapeType.rect, {
-        x: heroArt ? 9.55 : 4.9,
-        y: 4.15,
-        w: 3.0,
-        h: 0.1,
-        fill: { color: pal.accent },
-        line: { color: pal.accent, width: 0 },
-      });
-      slide.addShape(pptx.ShapeType.rect, {
-        x: heroArt ? 8.15 : 3.5,
-        y: 4.15,
-        w: 1.25,
-        h: 0.1,
-        fill: { color: pal.accent2 },
-        line: { color: pal.accent2, width: 0 },
-      });
-
-      // Subtitle
-      slide.addText(
-        formatScientificText(sl.subtitle || `${subject} • ${grade}`),
-        {
-          x: rightX,
-          y: 4.42,
-          w: rightW,
-          h: 0.85,
-          fontSize: 20,
-          bold: true,
-          color: effPal.sub,
-          fontFace,
-          align: alignDir,
-          rtlMode: true,
-        }
-      );
-
-      // Instructor / Brand signature pill
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: heroArt ? 8.35 : 4.5,
-        y: 5.55,
-        w: 4.2,
-        h: 0.52,
-        fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-        line: { color: pal.accent2, width: 1.5 },
-      });
-      slide.addText(`إعداد: ${brandName || "أستاذ موشن PRO"}`, {
-        x: heroArt ? 8.45 : 4.6,
-        y: 5.58,
-        w: 4.0,
-        h: 0.46,
-        fontSize: 14,
-        bold: true,
-        color: effPal.ink,
-        fontFace,
-        align: "center",
-        rtlMode: true,
-      });
-    } else {
-      // === CONTENT SLIDE HEADER ===
       if (isStorybook) {
-        // Carved golden-wood title banner plaque floating over 3D Pixar scene
+        // Storybook Cover Elements (strictly inside y: 0.85..4.45)
         slide.addShape(pptx.ShapeType.roundRect, {
-          x: 1.95,
-          y: 0.66,
-          w: 10.85,
-          h: sl.subtitle ? 1.18 : 0.82,
-          fill: { color: "9A3412", transparency: 6 },
-          line: { color: "FDE68A", width: 2.5 },
+          x: 3.85,
+          y: 0.88,
+          w: 5.63,
+          h: 0.5,
+          fill: { color: "B45309" },
+          line: { color: "FDE68A", width: 1.5 },
         });
-      } else {
-        // Right vertical accent bar beside slide title
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 12.72,
-          y: 0.78,
-          w: 0.12,
-          h: sl.subtitle ? 1.05 : 0.72,
-          fill: { color: slideAccent },
-          line: { color: slideAccent, width: 0 },
-        });
-      }
-
-      slide.addText(formatScientificText(sl.title || ""), {
-        x: isStorybook ? 2.15 : 0.65,
-        y: 0.72,
-        w: isStorybook ? 10.45 : 11.9,
-        h: 0.72,
-        fontSize: isStorybook ? 26 : 29,
-        bold: true,
-        color: isStorybook ? "FFFFFF" : pal.ink,
-        fontFace,
-        align: isStorybook ? "center" : "right",
-        rtlMode: true,
-      });
-
-      if (sl.subtitle) {
-        slide.addText(formatScientificText(sl.subtitle), {
-          x: 0.65,
-          y: 1.44,
-          w: 11.9,
-          h: 0.42,
-          fontSize: 15,
-          bold: true,
-          color: isStorybook ? "FEF3C7" : pal.sub,
-          fontFace,
-          align: "right",
-          rtlMode: true,
-        });
-      }
-
-      // Dual-tone title underline
-      const lineY = sl.subtitle ? 1.92 : 1.58;
-      slide.addShape(pptx.ShapeType.rect, {
-        x: 10.35,
-        y: lineY,
-        w: 2.2,
-        h: 0.06,
-        fill: { color: slideAccent },
-        line: { color: slideAccent, width: 0 },
-      });
-      slide.addShape(pptx.ShapeType.rect, {
-        x: 9.25,
-        y: lineY,
-        w: 0.95,
-        h: 0.06,
-        fill: { color: slideAccent2 },
-        line: { color: slideAccent2, width: 0 },
-      });
-
-      // Layouts that feature an expressive visual panel on the left
-      const supportsVisualPanel =
-        sl.layout === "bullets" ||
-        sl.layout === "timeline" ||
-        sl.layout === "rule" ||
-        sl.layout === "quiz";
-
-      const generatedArt =
-        !isStorybook && !imgData && supportsVisualPanel
-          ? renderLuxuryScenePNG(
-              sceneId,
-              sceneColors,
-              getLayoutBadgeLabel(sl.layout, subject),
-              false
-            )
-          : "";
-
-      // Compact full-color illustrated medallion in header for wide layouts (non-storybook mode)
-      if (!isStorybook && !supportsVisualPanel && !imgData) {
-        const emblemPng = renderLuxuryScenePNG(
-          sceneId,
-          sceneColors,
-          "",
-          true
-        );
-        if (emblemPng) {
-          slide.addImage({
-            data: emblemPng,
-            x: 0.55,
-            y: 0.72,
-            w: 1.05,
-            h: 1.05,
-            sizing: { type: "contain", w: 1.05, h: 1.05 },
-          });
-        }
-      }
-
-      const panelVisual = imgData || generatedArt;
-      const keepLeftOpenFor3D = isStorybook && supportsVisualPanel;
-      const bodyW = panelVisual || keepLeftOpenFor3D ? 7.75 : 12.1;
-      const bodyX = panelVisual || keepLeftOpenFor3D ? 5.05 : 0.65;
-      const contentTop = sl.subtitle ? 2.12 : 1.9;
-
-      if (sl.layout === "bullets") {
-        const bullets = Array.isArray(c.bullets) ? (c.bullets as string[]) : [];
-        const visible = bullets.slice(0, 6);
-        const count = Math.max(1, visible.length);
-        const availH = 6.62 - contentTop;
-        const stepH = Math.min(0.86, availH / count);
-        const cardH = Math.max(0.58, stepH - 0.12);
-
-        visible.forEach((b, i) => {
-          const rowColor = pal.jewels[i % pal.jewels.length];
-          const ry = contentTop + i * stepH;
-
-          // Elevated card
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bodyX,
-            y: ry,
-            w: bodyW,
-            h: cardH,
-            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-            line: { color: rowColor, width: 1.4 },
-          });
-
-          // Bold colored right stripe
-          slide.addShape(pptx.ShapeType.rect, {
-            x: bodyX + bodyW - 0.14,
-            y: ry + 0.08,
-            w: 0.1,
-            h: cardH - 0.16,
-            fill: { color: rowColor },
-            line: { color: rowColor, width: 0 },
-          });
-
-          // Circular numbered jewel badge
-          const badgeSz = Math.min(0.46, cardH - 0.14);
-          slide.addShape(pptx.ShapeType.ellipse, {
-            x: bodyX + bodyW - 0.24 - badgeSz,
-            y: ry + (cardH - badgeSz) / 2,
-            w: badgeSz,
-            h: badgeSz,
-            fill: { color: rowColor },
-            line: { color: rowColor, width: 0 },
-          });
-          slide.addText(String(i + 1), {
-            x: bodyX + bodyW - 0.24 - badgeSz,
-            y: ry + (cardH - badgeSz) / 2,
-            w: badgeSz,
-            h: badgeSz,
-            fontSize: 13,
-            bold: true,
-            color: pal.isDark ? "0B1120" : "FFFFFF",
-            fontFace,
-            align: "center",
-            valign: "middle",
-          });
-
-          slide.addText(formatScientificText(b), {
-            x: bodyX + 0.16,
-            y: ry + 0.05,
-            w: bodyW - 0.96,
-            h: cardH - 0.1,
-            fontSize: count >= 5 ? 15 : 17,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "right",
-            valign: "middle",
-            rtlMode: true,
-          });
-        });
-      } else if (sl.layout === "compare") {
-        const rightTitle = formatScientificText(String(c.rightTitle || "أولاً"));
-        const leftTitle = formatScientificText(String(c.leftTitle || "ثانياً"));
-        const rightItems = Array.isArray(c.rightItems) ? (c.rightItems as string[]) : [];
-        const leftItems = Array.isArray(c.leftItems) ? (c.leftItems as string[]) : [];
-
-        // Right comparison card
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 6.95,
-          y: contentTop,
-          w: 5.85,
-          h: 4.55,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent, width: 2 },
-        });
-        // Solid colored header banner (Right)
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 7.05,
-          y: contentTop + 0.1,
-          w: 5.65,
-          h: 0.62,
-          fill: { color: pal.accent },
-          line: { color: pal.accent, width: 0 },
-        });
-        slide.addText(rightTitle, {
-          x: 7.15,
-          y: contentTop + 0.12,
-          w: 5.45,
-          h: 0.58,
-          fontSize: 19,
-          bold: true,
-          color: pal.isDark ? "0B1120" : "FFFFFF",
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-        slide.addText(
-          rightItems.map((it) => `◆  ${formatScientificText(it)}`).join("\n\n"),
-          {
-            x: 7.15,
-            y: contentTop + 0.88,
-            w: 5.45,
-            h: 3.45,
-            fontSize: 15,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "right",
-            valign: "top",
-            rtlMode: true,
-          }
-        );
-
-        // Left comparison card
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.55,
-          y: contentTop,
-          w: 5.85,
-          h: 4.55,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent2, width: 2 },
-        });
-        // Solid colored header banner (Left)
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.65,
-          y: contentTop + 0.1,
-          w: 5.65,
-          h: 0.62,
-          fill: { color: pal.accent2 },
-          line: { color: pal.accent2, width: 0 },
-        });
-        slide.addText(leftTitle, {
-          x: 0.75,
-          y: contentTop + 0.12,
-          w: 5.45,
-          h: 0.58,
-          fontSize: 19,
-          bold: true,
-          color: pal.isDark ? "0B1120" : "FFFFFF",
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-        slide.addText(
-          leftItems.map((it) => `◆  ${formatScientificText(it)}`).join("\n\n"),
-          {
-            x: 0.75,
-            y: contentTop + 0.88,
-            w: 5.45,
-            h: 3.45,
-            fontSize: 15,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "right",
-            valign: "top",
-            rtlMode: true,
-          }
-        );
-
-        // Glowing center VS badge
-        slide.addShape(pptx.ShapeType.ellipse, {
-          x: 6.27,
-          y: contentTop + 1.85,
-          w: 0.8,
-          h: 0.8,
-          fill: { color: pal.bg },
-          line: { color: pal.accent, width: 2.5 },
-        });
-        slide.addText("VS", {
-          x: 6.27,
-          y: contentTop + 1.85,
-          w: 0.8,
-          h: 0.8,
-          fontSize: 16,
-          bold: true,
-          color: pal.accent,
-          fontFace: "Arial",
-          align: "center",
-          valign: "middle",
-        });
-      } else if (sl.layout === "timeline") {
-        const rawSteps = Array.isArray(c.steps) ? (c.steps as unknown[]) : [];
-        const steps = rawSteps.slice(0, 5).map(normalizeTimelineStep);
-        const count = Math.max(1, steps.length);
-        const availH = 6.62 - contentTop;
-        const stepH = Math.min(0.92, availH / count);
-        const cardH = Math.max(0.64, stepH - 0.14);
-
-        // Continuous vertical timeline spine on the right
-        const spineX = bodyX + bodyW - 0.3;
-        if (count > 1) {
-          slide.addShape(pptx.ShapeType.rect, {
-            x: spineX,
-            y: contentTop + cardH / 2,
-            w: 0.06,
-            h: (count - 1) * stepH,
-            fill: { color: slideAccent },
-            line: { color: slideAccent, width: 0 },
-          });
-        }
-
-        steps.forEach((st, i) => {
-          const nodeColor = pal.jewels[i % pal.jewels.length];
-          const ry = contentTop + i * stepH;
-
-          // Milestone node circle
-          const nodeSz = 0.5;
-          slide.addShape(pptx.ShapeType.ellipse, {
-            x: spineX - nodeSz / 2 + 0.03,
-            y: ry + (cardH - nodeSz) / 2,
-            w: nodeSz,
-            h: nodeSz,
-            fill: { color: nodeColor },
-            line: { color: pal.bg, width: 2 },
-          });
-          slide.addText(String(i + 1), {
-            x: spineX - nodeSz / 2 + 0.03,
-            y: ry + (cardH - nodeSz) / 2,
-            w: nodeSz,
-            h: nodeSz,
-            fontSize: 14,
-            bold: true,
-            color: pal.isDark ? "0B1120" : "FFFFFF",
-            fontFace,
-            align: "center",
-            valign: "middle",
-          });
-
-          // Horizontal connector tick
-          slide.addShape(pptx.ShapeType.rect, {
-            x: bodyX + bodyW - 0.78,
-            y: ry + cardH / 2 - 0.02,
-            w: 0.24,
-            h: 0.04,
-            fill: { color: nodeColor },
-            line: { color: nodeColor, width: 0 },
-          });
-
-          // Step card
-          const sCardW = bodyW - 0.8;
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bodyX,
-            y: ry,
-            w: sCardW,
-            h: cardH,
-            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-            line: { color: nodeColor, width: 1.5 },
-          });
-
-          const displayLine = st.year
-            ? `${formatScientificText(st.year)}  —  ${formatScientificText(st.text)}`
-            : formatScientificText(st.text);
-
-          slide.addText(displayLine, {
-            x: bodyX + 0.16,
-            y: ry + 0.05,
-            w: sCardW - 0.32,
-            h: cardH - 0.1,
-            fontSize: count >= 5 ? 15 : 16,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "right",
-            valign: "middle",
-            rtlMode: true,
-          });
-        });
-      } else if (sl.layout === "rule") {
-        // Golden ribbon header pill
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: bodyX + bodyW - 3.1,
-          y: contentTop,
-          w: 3.1,
-          h: 0.48,
-          fill: { color: pal.accent },
-          line: { color: pal.accent, width: 0 },
-        });
-        slide.addText("★  القاعدة الذهبية", {
-          x: bodyX + bodyW - 3.05,
-          y: contentTop + 0.02,
-          w: 3.0,
-          h: 0.44,
-          fontSize: 15,
-          bold: true,
-          color: pal.isDark ? "0B1120" : "FFFFFF",
-          fontFace,
-          align: "center",
-          rtlMode: true,
-        });
-
-        // Double-bordered formula showcase card
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: bodyX,
-          y: contentTop + 0.62,
-          w: bodyW,
-          h: 2.35,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent, width: 2.8 },
-        });
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: bodyX + 0.1,
-          y: contentTop + 0.72,
-          w: bodyW - 0.2,
-          h: 2.15,
-          fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent2, width: 1 },
-        });
-
-        const formulaText = formatScientificText(
-          String(c.formula || c.ruleMain || sl.title).replace(
-            /\\frac\{([^}]+)\}\{([^}]+)\}/g,
-            "($1 ÷ $2)"
-          )
-        );
-        slide.addText(formulaText, {
-          x: bodyX + 0.25,
-          y: contentTop + 0.85,
-          w: bodyW - 0.5,
-          h: 1.9,
-          fontSize: 26,
-          bold: true,
-          color: pal.accent,
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-
-        const exText = formatScientificText(String(c.example || c.ruleSub || ""));
-        if (exText) {
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bodyX,
-            y: contentTop + 3.18,
-            w: bodyW,
-            h: 1.15,
-            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-            line: { color: pal.accent2, width: 1.8 },
-          });
-          slide.addText(`💡 مثال تطبيقي:  ${exText}`, {
-            x: bodyX + 0.22,
-            y: contentTop + 3.24,
-            w: bodyW - 0.44,
-            h: 1.03,
-            fontSize: 17,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "right",
-            valign: "middle",
-            rtlMode: true,
-          });
-        }
-      } else if (sl.layout === "mindmap") {
-        const centerTopic = formatScientificText(
-          String(c.centerTopic || sl.title || "الفكرة الرئيسية")
-        );
-        const branches = Array.isArray(c.branches)
-          ? (c.branches as string[]).filter((b) => b.trim()).slice(0, 6)
-          : [];
-
-        const hubX = 4.92;
-        const hubY = 3.72;
-        const hubW = 3.5;
-        const hubH = 1.12;
-        const hubMidY = hubY + hubH / 2;
-
-        // Draw crisp orthogonal connector spokes FIRST (behind cards)
-        branches.forEach((_, i) => {
-          const isRight = i % 2 === 0;
-          const row = Math.floor(i / 2);
-          const colColor = pal.jewels[i % pal.jewels.length];
-          const by = 2.28 + row * 1.48;
-          const bMidY = by + 0.48;
-
-          if (isRight) {
-            const spineX = 8.74;
-            // Hub to spine
-            slide.addShape(pptx.ShapeType.rect, {
-              x: hubX + hubW,
-              y: hubMidY - 0.025,
-              w: spineX - (hubX + hubW),
-              h: 0.05,
-              fill: { color: colColor },
-              line: { color: colColor, width: 0 },
-            });
-            // Vertical elbow along spine
-            const topY = Math.min(hubMidY, bMidY);
-            const vH = Math.max(0.05, Math.abs(hubMidY - bMidY));
-            slide.addShape(pptx.ShapeType.rect, {
-              x: spineX - 0.025,
-              y: topY,
-              w: 0.05,
-              h: vH,
-              fill: { color: colColor },
-              line: { color: colColor, width: 0 },
-            });
-            // Spine to right branch card
-            slide.addShape(pptx.ShapeType.rect, {
-              x: spineX,
-              y: bMidY - 0.025,
-              w: 9.15 - spineX,
-              h: 0.05,
-              fill: { color: colColor },
-              line: { color: colColor, width: 0 },
-            });
-          } else {
-            const spineX = 4.58;
-            // Hub to spine
-            slide.addShape(pptx.ShapeType.rect, {
-              x: spineX,
-              y: hubMidY - 0.025,
-              w: hubX - spineX,
-              h: 0.05,
-              fill: { color: colColor },
-              line: { color: colColor, width: 0 },
-            });
-            // Vertical elbow
-            const topY = Math.min(hubMidY, bMidY);
-            const vH = Math.max(0.05, Math.abs(hubMidY - bMidY));
-            slide.addShape(pptx.ShapeType.rect, {
-              x: spineX - 0.025,
-              y: topY,
-              w: 0.05,
-              h: vH,
-              fill: { color: colColor },
-              line: { color: colColor, width: 0 },
-            });
-            // Spine to left branch card
-            slide.addShape(pptx.ShapeType.rect, {
-              x: 4.18,
-              y: bMidY - 0.025,
-              w: spineX - 4.18,
-              h: 0.05,
-              fill: { color: colColor },
-              line: { color: colColor, width: 0 },
-            });
-          }
-        });
-
-        // Glowing central hub halo + main card
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: hubX - 0.08,
-          y: hubY - 0.08,
-          w: hubW + 0.16,
-          h: hubH + 0.16,
-          fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent2, width: 1.5 },
-        });
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: hubX,
-          y: hubY,
-          w: hubW,
-          h: hubH,
-          fill: { color: pal.accent },
-          line: { color: "FFFFFF", width: 2 },
-        });
-        slide.addText(centerTopic, {
-          x: hubX + 0.1,
-          y: hubY + 0.08,
-          w: hubW - 0.2,
-          h: hubH - 0.16,
-          fontSize: 19,
-          bold: true,
-          color: pal.isDark ? "0B1120" : "FFFFFF",
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-
-        // Color-coded branch cards
-        branches.forEach((br, i) => {
-          const isRight = i % 2 === 0;
-          const row = Math.floor(i / 2);
-          const bx = isRight ? 9.15 : 0.68;
-          const by = 2.28 + row * 1.48;
-          const colColor = pal.jewels[i % pal.jewels.length];
-
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bx,
-            y: by,
-            w: 3.5,
-            h: 0.96,
-            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-            line: { color: colColor, width: 2 },
-          });
-          slide.addShape(pptx.ShapeType.rect, {
-            x: isRight ? bx + 3.36 : bx + 0.04,
-            y: by + 0.1,
-            w: 0.1,
-            h: 0.76,
-            fill: { color: colColor },
-            line: { color: colColor, width: 0 },
-          });
-          slide.addText(formatScientificText(br), {
-            x: bx + 0.18,
-            y: by + 0.08,
-            w: 3.14,
-            h: 0.8,
-            fontSize: 15,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "center",
-            valign: "middle",
-            rtlMode: true,
-          });
-        });
-      } else if (sl.layout === "bilingual") {
-        const arText = formatScientificText(String(c.arText || ""));
-        const enText = String(c.enText || "");
-        const arNote = formatScientificText(String(c.arNote || ""));
-        const enNote = String(c.enNote || "");
-
-        // Arabic Card (Right)
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 6.95,
-          y: contentTop + 0.1,
-          w: 5.85,
-          h: 4.35,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent, width: 2 },
-        });
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 7.05,
-          y: contentTop + 0.2,
-          w: 5.65,
-          h: 0.56,
-          fill: { color: pal.accent },
-          line: { color: pal.accent, width: 0 },
-        });
-        slide.addText("العربية", {
-          x: 7.15,
-          y: contentTop + 0.22,
-          w: 5.45,
-          h: 0.52,
-          fontSize: 17,
-          bold: true,
-          color: pal.isDark ? "0B1120" : "FFFFFF",
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-        slide.addText(`${arText}${arNote ? `\n\n${arNote}` : ""}`, {
-          x: 7.15,
-          y: contentTop + 0.95,
-          w: 5.45,
-          h: 3.2,
-          fontSize: 21,
-          bold: true,
-          color: effPal.ink,
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-
-        // English Card (Left)
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.55,
-          y: contentTop + 0.1,
-          w: 5.85,
-          h: 4.35,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent2, width: 2 },
-        });
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.65,
-          y: contentTop + 0.2,
-          w: 5.65,
-          h: 0.56,
-          fill: { color: pal.accent2 },
-          line: { color: pal.accent2, width: 0 },
-        });
-        slide.addText("English", {
-          x: 0.75,
-          y: contentTop + 0.22,
-          w: 5.45,
-          h: 0.52,
-          fontSize: 17,
-          bold: true,
-          color: pal.isDark ? "0B1120" : "FFFFFF",
-          fontFace: "Arial",
-          align: "center",
-          valign: "middle",
-        });
-        slide.addText(`${enText}${enNote ? `\n\n${enNote}` : ""}`, {
-          x: 0.75,
-          y: contentTop + 0.95,
-          w: 5.45,
-          h: 3.2,
-          fontSize: 20,
-          bold: true,
-          color: effPal.ink,
-          fontFace: "Arial",
-          align: "center",
-          valign: "middle",
-        });
-
-        // Center translation emblem
-        slide.addShape(pptx.ShapeType.ellipse, {
-          x: 6.3,
-          y: contentTop + 1.9,
-          w: 0.75,
-          h: 0.75,
-          fill: { color: pal.bg },
-          line: { color: pal.accent, width: 2 },
-        });
-        slide.addText("⇄", {
-          x: 6.3,
-          y: contentTop + 1.9,
-          w: 0.75,
-          h: 0.75,
-          fontSize: 20,
-          bold: true,
-          color: pal.accent,
-          fontFace: "Arial",
-          align: "center",
-          valign: "middle",
-        });
-      } else if (sl.layout === "chart") {
-        const items =
-          Array.isArray(c.chartData) && c.chartData.length > 0
-            ? (c.chartData as Array<{ label: string; value: number }>)
-            : [
-                { label: "مصر", value: 85 },
-                { label: "السعودية", value: 72 },
-                { label: "المغرب", value: 64 },
-                { label: "الإمارات", value: 91 },
-              ];
-        const maxVal = Math.max(1, ...items.map((it) => Number(it.value) || 0));
-        const count = Math.min(6, items.length);
-
-        // Elevated chart frame
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.65,
-          y: contentTop,
-          w: 12.05,
-          h: 4.55,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.cardBorder, width: 1.5 },
-        });
-
-        const baseY = contentTop + 3.85;
-        const maxH = 2.95;
-
-        // Subtle horizontal gridlines
-        for (let g = 0; g <= 3; g++) {
-          const gy = baseY - (g / 3) * maxH;
-          slide.addShape(pptx.ShapeType.rect, {
-            x: 1.0,
-            y: gy,
-            w: 11.35,
-            h: 0.015,
-            fill: { color: pal.cardBorder },
-            line: { color: pal.cardBorder, width: 0 },
-          });
-        }
-
-        const gap = 0.32;
-        const totalW = 10.6;
-        const barW = Math.min(1.5, (totalW - gap * (count - 1)) / count);
-        const startX = (13.33 - (barW * count + gap * (count - 1))) / 2;
-
-        items.slice(0, count).forEach((it, bIdx) => {
-          const val = Math.max(0, Number(it.value) || 0);
-          const bh = Math.max(0.3, (val / maxVal) * maxH);
-          const bx = startX + bIdx * (barW + gap);
-          const barCol = pal.jewels[bIdx % pal.jewels.length];
-
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bx,
-            y: baseY - bh,
-            w: barW,
-            h: bh,
-            fill: { color: barCol },
-            line: { color: barCol, width: 0 },
-          });
-
-          // Floating value pill above bar
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bx + barW * 0.12,
-            y: baseY - bh - 0.44,
-            w: barW * 0.76,
-            h: 0.36,
-            fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-            line: { color: barCol, width: 1.2 },
-          });
-          slide.addText(String(val), {
-            x: bx + barW * 0.12,
-            y: baseY - bh - 0.44,
-            w: barW * 0.76,
-            h: 0.36,
-            fontSize: 13,
-            bold: true,
-            color: barCol,
-            fontFace,
-            align: "center",
-            valign: "middle",
-          });
-
-          slide.addText(String(it.label || ""), {
-            x: bx - 0.12,
-            y: baseY + 0.1,
-            w: barW + 0.24,
-            h: 0.45,
-            fontSize: 14,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "center",
-            rtlMode: true,
-          });
-        });
-      } else if (sl.layout === "table") {
-        const rows =
-          Array.isArray(c.tableRows) && c.tableRows.length > 0
-            ? (c.tableRows as string[][])
-            : [
-                ["وجه المقارنة", "أمريكا الشمالية", "أمريكا الجنوبية"],
-                ["الجبال", "روكي والأبالاش", "الأنديز"],
-                ["السهول", "المسيسيبي", "الأمازون ولابلاتا"],
-              ];
-        const tableRows = rows.slice(0, 6).map((row, rIdx) => {
-          const reversed = [...row].reverse();
-          return reversed.map((cell, cIdx) => {
-            const isHeader = rIdx === 0;
-            const isRightCol = cIdx === reversed.length - 1;
-            return {
-              text: formatScientificText(String(cell || "")),
-              options: {
-                fill: {
-                  color: isHeader
-                    ? slideAccent
-                    : rIdx % 2 === 1
-                    ? pal.cardBg
-                    : pal.cardAlt,
-                },
-                color: isHeader
-                  ? pal.isDark
-                    ? "0B1120"
-                    : "FFFFFF"
-                  : isRightCol
-                  ? slideAccent
-                  : pal.ink,
-                bold: isHeader || isRightCol,
-                fontSize: isHeader ? 16 : 14,
-                fontFace,
-                align: "center" as const,
-                valign: "middle" as const,
-              },
-            };
-          });
-        });
-
-        slide.addTable(tableRows, {
-          x: 0.65,
-          y: contentTop + 0.08,
-          w: 12.05,
-          h: 4.35,
-          border: { pt: 1.2, color: slideAccent },
-        });
-      } else if (sl.layout === "endscreen") {
-        const nextLbl = String(c.nextLabel || "الفيديو التالي الموصى به");
-        const plLbl = String(c.playlistLabel || "قائمة تشغيل الوحدة الكاملة");
-
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 6.95,
-          y: contentTop + 0.15,
-          w: 5.75,
-          h: 2.55,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent, width: 2.5, dashType: "dash" },
-        });
-        slide.addText(`▶  ${nextLbl}`, {
-          x: 7.15,
-          y: contentTop + 0.9,
-          w: 5.35,
-          h: 1.0,
-          fontSize: 20,
-          bold: true,
-          color: pal.accent,
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 0.65,
-          y: contentTop + 0.15,
-          w: 5.75,
-          h: 2.55,
-          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent2, width: 2.5, dashType: "dash" },
-        });
-        slide.addText(`📚  ${plLbl}`, {
-          x: 0.85,
-          y: contentTop + 0.9,
-          w: 5.35,
-          h: 1.0,
-          fontSize: 20,
-          bold: true,
-          color: pal.accent2,
-          fontFace,
-          align: "center",
-          valign: "middle",
-          rtlMode: true,
-        });
-
-        slide.addShape(pptx.ShapeType.roundRect, {
-          x: 2.9,
-          y: contentTop + 3.15,
-          w: 7.5,
-          h: 0.9,
-          fill: { color: "EF4444" },
-          line: { color: "FFFFFF", width: 1.5 },
-        });
-        slide.addText(`🔔  اشترك في قناة ${brandName || "أستاذ موشن PRO"}`, {
-          x: 3.05,
-          y: contentTop + 3.2,
-          w: 7.2,
-          h: 0.8,
-          fontSize: 20,
+        slide.addText(`✦  ${coverMeta}`, {
+          x: 3.95,
+          y: 0.9,
+          w: 5.43,
+          h: 0.46,
+          fontSize: 13,
           bold: true,
           color: "FFFFFF",
           fontFace,
@@ -1524,118 +391,384 @@ export async function exportLessonToPPTX(params: {
           valign: "middle",
           rtlMode: true,
         });
-      } else if (sl.layout === "stats") {
-        const stats = Array.isArray(c.stats)
-          ? (c.stats as Array<{ value: string; label: string }>)
-          : [];
-        const visibleStats = stats.slice(0, 4);
-        const cols = Math.max(1, visibleStats.length);
-        const gap = 0.32;
-        const w = (12.05 - (cols - 1) * gap) / cols;
 
-        visibleStats.forEach((st, i) => {
-          const x = 12.7 - (i + 1) * w - i * gap;
-          const kpiColor = pal.jewels[i % pal.jewels.length];
-
-          // Hero KPI Card
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x,
-            y: contentTop + 0.2,
-            w,
-            h: 3.9,
-            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-            line: { color: kpiColor, width: 2 },
-          });
-          // Thick top jewel accent bar
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: x + 0.12,
-            y: contentTop + 0.28,
-            w: w - 0.24,
-            h: 0.16,
-            fill: { color: kpiColor },
-            line: { color: kpiColor, width: 0 },
-          });
-          // Circular badge indicator
-          slide.addShape(pptx.ShapeType.ellipse, {
-            x: x + w / 2 - 0.28,
-            y: contentTop + 0.65,
-            w: 0.56,
-            h: 0.56,
-            fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-            line: { color: kpiColor, width: 1.8 },
-          });
-          slide.addText(String(i + 1), {
-            x: x + w / 2 - 0.28,
-            y: contentTop + 0.65,
-            w: 0.56,
-            h: 0.56,
-            fontSize: 15,
-            bold: true,
-            color: kpiColor,
-            fontFace,
-            align: "center",
-            valign: "middle",
-          });
-
-          // Giant KPI figure
-          slide.addText(formatScientificText(st.value), {
-            x: x + 0.1,
-            y: contentTop + 1.38,
-            w: w - 0.2,
-            h: 1.15,
-            fontSize: cols >= 4 ? 28 : 36,
-            bold: true,
-            color: kpiColor,
-            fontFace,
-            align: "center",
-            valign: "middle",
-          });
-
-          // Subtle center divider
-          slide.addShape(pptx.ShapeType.rect, {
-            x: x + w * 0.25,
-            y: contentTop + 2.65,
-            w: w * 0.5,
-            h: 0.04,
-            fill: { color: kpiColor },
-            line: { color: kpiColor, width: 0 },
-          });
-
-          // KPI label
-          slide.addText(formatScientificText(st.label), {
-            x: x + 0.16,
-            y: contentTop + 2.82,
-            w: w - 0.32,
-            h: 1.1,
-            fontSize: cols >= 4 ? 14 : 17,
-            bold: true,
-            color: effPal.ink,
-            fontFace,
-            align: "center",
-            valign: "top",
-            rtlMode: true,
-          });
+        slide.addText(titleStr, {
+          x: 1.95,
+          y: 1.52,
+          w: 9.43,
+          h: 1.55,
+          fontSize: fitFont(titleStr, 34, 28, 22),
+          bold: true,
+          color: "0F172A",
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
         });
-      } else if (sl.layout === "quiz") {
-        const qText = formatScientificText(String(c.quizQ || ""));
-        const opts = Array.isArray(c.quizOpts) ? (c.quizOpts as string[]) : [];
-        const correct = Number(c.quizCorrect ?? 0);
 
-        // Elevated Question Banner
+        slide.addShape(pptx.ShapeType.rect, {
+          x: 4.9,
+          y: 3.16,
+          w: 3.53,
+          h: 0.07,
+          fill: { color: "D97706" },
+          line: { color: "D97706", width: 0 },
+        });
+
+        slide.addText(subStr, {
+          x: 2.05,
+          y: 3.34,
+          w: 9.23,
+          h: 0.62,
+          fontSize: fitFont(subStr, 18, 45, 13),
+          bold: true,
+          color: "7C2D12",
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+
+        slide.addText(`إعداد: ${brandName || "أستاذ موشن PRO"}`, {
+          x: 3.85,
+          y: 4.02,
+          w: 5.63,
+          h: 0.42,
+          fontSize: 13,
+          bold: true,
+          color: "92400E",
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+      } else {
+        // Editorial Illustrated Cover Elements
+        const rightX = heroArt ? 5.35 : 1.0;
+        const rightW = heroArt ? 7.25 : 11.33;
+        const alignDir = heroArt ? "right" : "center";
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: heroArt ? 7.45 : 4.15,
+          y: 1.3,
+          w: 5.15,
+          h: 0.52,
+          fill: { color: pal.accent },
+          line: { color: pal.accent, width: 0 },
+        });
+        slide.addText(`✦  ${coverMeta}`, {
+          x: heroArt ? 7.55 : 4.25,
+          y: 1.32,
+          w: 4.95,
+          h: 0.48,
+          fontSize: 13,
+          bold: true,
+          color: pal.isDark ? "0B1120" : "FFFFFF",
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+
+        slide.addText(titleStr, {
+          x: rightX,
+          y: 2.05,
+          w: rightW,
+          h: 1.9,
+          fontSize: fitFont(titleStr, 36, 26, 22),
+          bold: true,
+          color: pal.ink,
+          fontFace,
+          align: alignDir,
+          valign: "middle",
+          rtlMode: true,
+        });
+
+        slide.addShape(pptx.ShapeType.rect, {
+          x: heroArt ? 9.6 : 4.9,
+          y: 4.1,
+          w: 3.0,
+          h: 0.08,
+          fill: { color: pal.accent },
+          line: { color: pal.accent, width: 0 },
+        });
+
+        slide.addText(subStr, {
+          x: rightX,
+          y: 4.35,
+          w: rightW,
+          h: 0.85,
+          fontSize: fitFont(subStr, 19, 44, 14),
+          bold: true,
+          color: pal.sub,
+          fontFace,
+          align: alignDir,
+          valign: "middle",
+          rtlMode: true,
+        });
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: heroArt ? 8.35 : 4.5,
+          y: 5.45,
+          w: 4.25,
+          h: 0.5,
+          fill: { color: pal.cardBg },
+          line: { color: pal.accent2, width: 1.5 },
+        });
+        slide.addText(`إعداد: ${brandName || "أستاذ موشن PRO"}`, {
+          x: heroArt ? 8.45 : 4.6,
+          y: 5.47,
+          w: 4.05,
+          h: 0.46,
+          fontSize: 13,
+          bold: true,
+          color: pal.ink,
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+      }
+      return;
+    }
+
+    // === CONTENT SLIDE TOP PROGRESS BAR & HEADER ===
+    const progressW = Math.max(0.5, ((idx + 1) / Math.max(1, slides.length)) * 13.33);
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0,
+      y: 0,
+      w: 13.33,
+      h: 0.08,
+      fill: { color: effPal.cardAlt, transparency: isStorybook ? 15 : 0 },
+      line: { color: effPal.cardAlt, width: 0 },
+    });
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 13.33 - progressW,
+      y: 0,
+      w: progressW,
+      h: 0.08,
+      fill: { color: slideAccent },
+      line: { color: slideAccent, width: 0 },
+    });
+
+    const titleText = formatScientificText(sl.title || "");
+    const subText = formatScientificText(sl.subtitle || "");
+
+    if (isStorybook) {
+      // Carved golden-wood header plaque floating cleanly at top (y: 0.22..1.05)
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.6,
+        y: 0.22,
+        w: 12.13,
+        h: subText ? 1.02 : 0.78,
+        fill: { color: "92400E", transparency: 5 },
+        line: { color: "FDE68A", width: 2.5 },
+      });
+      slide.addText(titleText, {
+        x: 0.85,
+        y: 0.26,
+        w: 11.63,
+        h: 0.64,
+        fontSize: fitFont(titleText, 24, 42, 16),
+        bold: true,
+        color: "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+      if (subText) {
+        slide.addText(subText, {
+          x: 0.9,
+          y: 0.84,
+          w: 11.53,
+          h: 0.34,
+          fontSize: fitFont(subText, 13, 60, 11),
+          bold: true,
+          color: "FEF3C7",
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+      }
+    } else {
+      // Clean editorial top bar (y: 0.18..0.52)
+      const topLabel = subject || brandName || "أستاذ موشن PRO";
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 9.65,
+        y: 0.18,
+        w: 3.15,
+        h: 0.34,
+        fill: { color: pal.cardAlt },
+        line: { color: slideAccent, width: 1 },
+      });
+      slide.addText(topLabel, {
+        x: 9.7,
+        y: 0.19,
+        w: 3.05,
+        h: 0.32,
+        fontSize: 10,
+        bold: true,
+        color: slideAccent,
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      const numStr = `${String(idx + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.55,
+        y: 0.18,
+        w: 1.25,
+        h: 0.34,
+        fill: { color: slideAccent },
+        line: { color: slideAccent, width: 0 },
+      });
+      slide.addText(numStr, {
+        x: 0.55,
+        y: 0.19,
+        w: 1.25,
+        h: 0.32,
+        fontSize: 10,
+        bold: true,
+        color: pal.isDark ? "0B1120" : "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+      });
+
+      // Right vertical accent bar + Title (ZERO overlap!)
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 12.68,
+        y: 0.64,
+        w: 0.12,
+        h: subText ? 0.96 : 0.66,
+        fill: { color: slideAccent },
+        line: { color: slideAccent, width: 0 },
+      });
+      slide.addText(titleText, {
+        x: 0.6,
+        y: 0.62,
+        w: 11.95,
+        h: 0.68,
+        fontSize: fitFont(titleText, 26, 38, 17),
+        bold: true,
+        color: pal.ink,
+        fontFace,
+        align: "right",
+        valign: "middle",
+        rtlMode: true,
+      });
+      if (subText) {
+        slide.addText(subText, {
+          x: 0.6,
+          y: 1.28,
+          w: 11.95,
+          h: 0.36,
+          fontSize: fitFont(subText, 14, 60, 11),
+          bold: true,
+          color: pal.sub,
+          fontFace,
+          align: "right",
+          valign: "middle",
+          rtlMode: true,
+        });
+      }
+    }
+
+    const supportsVisualPanel =
+      sl.layout === "bullets" ||
+      sl.layout === "timeline" ||
+      sl.layout === "rule" ||
+      sl.layout === "quiz";
+
+    const generatedArt =
+      !isStorybook && !imgData && supportsVisualPanel
+        ? renderLuxuryScenePNG(
+            sceneId,
+            sceneColors,
+            getLayoutBadgeLabel(sl.layout, subject),
+            false
+          )
+        : "";
+
+    const panelVisual = imgData || generatedArt;
+    const keepLeftOpenFor3D = isStorybook && supportsVisualPanel;
+    const bodyW = panelVisual || keepLeftOpenFor3D ? 7.8 : 12.13;
+    const bodyX = panelVisual || keepLeftOpenFor3D ? 4.93 : 0.6;
+    const contentTop = isStorybook ? (subText ? 1.42 : 1.2) : (subText ? 1.78 : 1.52);
+    const contentBottom = 6.66;
+    const availH = contentBottom - contentTop;
+
+    const cardFill = {
+      color: effPal.cardBg,
+      transparency: isStorybook ? 8 : 0,
+    };
+    const altFill = {
+      color: effPal.cardAlt,
+      transparency: isStorybook ? 8 : 0,
+    };
+
+    // === LAYOUT 1: BULLETS ===
+    if (sl.layout === "bullets") {
+      const bullets = extractStringArray(c.bullets || c.items || c.points);
+      const visible = bullets.slice(0, 7);
+      const count = Math.max(1, visible.length);
+      const stepH = Math.min(0.92, availH / count);
+      const cardH = Math.max(0.56, stepH - 0.1);
+
+      visible.forEach((b, i) => {
+        const rowColor = pal.jewels[i % pal.jewels.length];
+        const ry = contentTop + i * stepH;
+        const txt = formatScientificText(b);
+
         slide.addShape(pptx.ShapeType.roundRect, {
           x: bodyX,
-          y: contentTop,
+          y: ry,
           w: bodyW,
-          h: 0.92,
-          fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
-          line: { color: pal.accent, width: 1.8 },
+          h: cardH,
+          fill: cardFill,
+          line: { color: isStorybook ? "D97706" : rowColor, width: 1.6 },
         });
-        slide.addText(`❓  ${qText}`, {
-          x: bodyX + 0.18,
-          y: contentTop + 0.06,
-          w: bodyW - 0.36,
-          h: 0.8,
-          fontSize: 19,
+        slide.addShape(pptx.ShapeType.rect, {
+          x: bodyX + bodyW - 0.13,
+          y: ry + 0.06,
+          w: 0.09,
+          h: cardH - 0.12,
+          fill: { color: rowColor },
+          line: { color: rowColor, width: 0 },
+        });
+
+        const badgeSz = Math.min(0.42, cardH - 0.14);
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: bodyX + bodyW - 0.22 - badgeSz,
+          y: ry + (cardH - badgeSz) / 2,
+          w: badgeSz,
+          h: badgeSz,
+          fill: { color: rowColor },
+          line: { color: rowColor, width: 0 },
+        });
+        slide.addText(String(i + 1), {
+          x: bodyX + bodyW - 0.22 - badgeSz,
+          y: ry + (cardH - badgeSz) / 2,
+          w: badgeSz,
+          h: badgeSz,
+          fontSize: 12,
+          bold: true,
+          color: "FFFFFF",
+          fontFace,
+          align: "center",
+          valign: "middle",
+        });
+
+        slide.addText(txt, {
+          x: bodyX + 0.14,
+          y: ry + 0.04,
+          w: bodyW - 0.9,
+          h: cardH - 0.08,
+          fontSize: fitFont(txt, count >= 6 ? 13 : 16, 48, 11),
           bold: true,
           color: effPal.ink,
           fontFace,
@@ -1643,141 +776,907 @@ export async function exportLessonToPPTX(params: {
           valign: "middle",
           rtlMode: true,
         });
+      });
+    } else if (sl.layout === "compare") {
+      // === LAYOUT 2: COMPARE ===
+      const rightTitle = formatScientificText(String(c.rightTitle || "أولاً"));
+      const leftTitle = formatScientificText(String(c.leftTitle || "ثانياً"));
+      const rightItems = extractStringArray(c.rightItems || c.right);
+      const leftItems = extractStringArray(c.leftItems || c.left);
 
-        const visibleOpts = opts.slice(0, 4);
-        const optStep = visibleOpts.length > 3 ? 0.84 : 1.0;
-        const optH = visibleOpts.length > 3 ? 0.72 : 0.84;
-        const optLetters = ["أ", "ب", "ج", "د"];
+      const colH = availH - 0.05;
+      const rightBody = rightItems.map((it) => `◆  ${formatScientificText(it)}`).join("\n");
+      const leftBody = leftItems.map((it) => `◆  ${formatScientificText(it)}`).join("\n");
 
-        visibleOpts.forEach((opt, i) => {
-          const isRight = i === correct;
-          const oy = contentTop + 1.1 + i * optStep;
-          const badgeCol = isRight ? "10B981" : pal.jewels[i % pal.jewels.length];
+      // Right Column
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 6.9,
+        y: contentTop,
+        w: 5.83,
+        h: colH,
+        fill: cardFill,
+        line: { color: pal.accent, width: 2 },
+      });
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 7.0,
+        y: contentTop + 0.1,
+        w: 5.63,
+        h: 0.56,
+        fill: { color: pal.accent },
+        line: { color: pal.accent, width: 0 },
+      });
+      slide.addText(rightTitle, {
+        x: 7.08,
+        y: contentTop + 0.12,
+        w: 5.47,
+        h: 0.52,
+        fontSize: fitFont(rightTitle, 18, 28, 13),
+        bold: true,
+        color: pal.isDark && !isStorybook ? "0B1120" : "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+      slide.addText(rightBody, {
+        x: 7.1,
+        y: contentTop + 0.78,
+        w: 5.43,
+        h: colH - 0.92,
+        fontSize: fitFont(rightBody, 15, 140, 11),
+        bold: true,
+        color: effPal.ink,
+        fontFace,
+        align: "right",
+        valign: "top",
+        rtlMode: true,
+      });
 
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: bodyX,
-            y: oy,
-            w: bodyW,
-            h: optH,
-            fill: { color: isRight ? "065F46" : pal.cardBg },
-            line: { color: isRight ? "10B981" : badgeCol, width: isRight ? 2.4 : 1.3 },
-          });
+      // Left Column
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.6,
+        y: contentTop,
+        w: 5.83,
+        h: colH,
+        fill: cardFill,
+        line: { color: pal.accent2, width: 2 },
+      });
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.7,
+        y: contentTop + 0.1,
+        w: 5.63,
+        h: 0.56,
+        fill: { color: pal.accent2 },
+        line: { color: pal.accent2, width: 0 },
+      });
+      slide.addText(leftTitle, {
+        x: 0.78,
+        y: contentTop + 0.12,
+        w: 5.47,
+        h: 0.52,
+        fontSize: fitFont(leftTitle, 18, 28, 13),
+        bold: true,
+        color: pal.isDark && !isStorybook ? "0B1120" : "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+      slide.addText(leftBody, {
+        x: 0.8,
+        y: contentTop + 0.78,
+        w: 5.43,
+        h: colH - 0.92,
+        fontSize: fitFont(leftBody, 15, 140, 11),
+        bold: true,
+        color: effPal.ink,
+        fontFace,
+        align: "right",
+        valign: "top",
+        rtlMode: true,
+      });
 
-          // Circular option letter badge
-          const bSz = 0.46;
-          slide.addShape(pptx.ShapeType.ellipse, {
-            x: bodyX + bodyW - 0.16 - bSz,
-            y: oy + (optH - bSz) / 2,
-            w: bSz,
-            h: bSz,
-            fill: { color: badgeCol },
-            line: { color: badgeCol, width: 0 },
-          });
-          slide.addText(isRight ? "✓" : optLetters[i] || String(i + 1), {
-            x: bodyX + bodyW - 0.16 - bSz,
-            y: oy + (optH - bSz) / 2,
-            w: bSz,
-            h: bSz,
-            fontSize: 14,
-            bold: true,
-            color: "FFFFFF",
-            fontFace,
-            align: "center",
-            valign: "middle",
-          });
+      // Center VS badge
+      slide.addShape(pptx.ShapeType.ellipse, {
+        x: 6.3,
+        y: contentTop + colH / 2 - 0.36,
+        w: 0.72,
+        h: 0.72,
+        fill: { color: "FFFDF5" },
+        line: { color: pal.accent, width: 2.5 },
+      });
+      slide.addText("VS", {
+        x: 6.3,
+        y: contentTop + colH / 2 - 0.36,
+        w: 0.72,
+        h: 0.72,
+        fontSize: 15,
+        bold: true,
+        color: pal.accent,
+        fontFace: "Arial",
+        align: "center",
+        valign: "middle",
+      });
+    } else if (sl.layout === "timeline") {
+      // === LAYOUT 3: TIMELINE ===
+      const rawSteps = Array.isArray(c.steps)
+        ? (c.steps as unknown[])
+        : Array.isArray(c.items)
+        ? (c.items as unknown[])
+        : [];
+      const steps = rawSteps.slice(0, 6).map(normalizeTimelineStep);
+      const count = Math.max(1, steps.length);
+      const stepH = Math.min(0.95, availH / count);
+      const cardH = Math.max(0.58, stepH - 0.12);
+      const spineX = bodyX + bodyW - 0.28;
 
-          slide.addText(formatScientificText(opt), {
-            x: bodyX + 0.18,
-            y: oy + 0.05,
-            w: bodyW - 0.9,
-            h: optH - 0.1,
-            fontSize: visibleOpts.length > 3 ? 15 : 17,
-            bold: true,
-            color: isRight ? "FFFFFF" : pal.ink,
-            fontFace,
-            align: "right",
-            valign: "middle",
-            rtlMode: true,
-          });
+      if (count > 1) {
+        slide.addShape(pptx.ShapeType.rect, {
+          x: spineX,
+          y: contentTop + cardH / 2,
+          w: 0.06,
+          h: (count - 1) * stepH,
+          fill: { color: slideAccent },
+          line: { color: slideAccent, width: 0 },
         });
       }
 
-      // Render left visual panel (either attached image in luxury frame OR glowing vector illustration)
-      if (panelVisual) {
-        if (imgData) {
-          slide.addShape(pptx.ShapeType.roundRect, {
-            x: 0.55,
-            y: contentTop,
-            w: 4.2,
-            h: 4.25,
-            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
-            line: { color: slideAccent, width: 2 },
+      steps.forEach((st, i) => {
+        const nodeColor = pal.jewels[i % pal.jewels.length];
+        const ry = contentTop + i * stepH;
+        const nodeSz = 0.44;
+
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: spineX - nodeSz / 2 + 0.03,
+          y: ry + (cardH - nodeSz) / 2,
+          w: nodeSz,
+          h: nodeSz,
+          fill: { color: nodeColor },
+          line: { color: "FFFFFF", width: 1.5 },
+        });
+        slide.addText(String(i + 1), {
+          x: spineX - nodeSz / 2 + 0.03,
+          y: ry + (cardH - nodeSz) / 2,
+          w: nodeSz,
+          h: nodeSz,
+          fontSize: 12,
+          bold: true,
+          color: "FFFFFF",
+          fontFace,
+          align: "center",
+          valign: "middle",
+        });
+
+        const sCardW = bodyW - 0.72;
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: bodyX,
+          y: ry,
+          w: sCardW,
+          h: cardH,
+          fill: cardFill,
+          line: { color: isStorybook ? "D97706" : nodeColor, width: 1.6 },
+        });
+
+        const displayLine = st.year
+          ? `${formatScientificText(st.year)} — ${formatScientificText(st.text)}`
+          : formatScientificText(st.text);
+
+        slide.addText(displayLine, {
+          x: bodyX + 0.14,
+          y: ry + 0.04,
+          w: sCardW - 0.28,
+          h: cardH - 0.08,
+          fontSize: fitFont(displayLine, count >= 5 ? 13 : 15, 52, 11),
+          bold: true,
+          color: effPal.ink,
+          fontFace,
+          align: "right",
+          valign: "middle",
+          rtlMode: true,
+        });
+      });
+    } else if (sl.layout === "rule") {
+      // === LAYOUT 4: RULE (FIXED: reads c.rule first!) ===
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: bodyX + bodyW - 3.0,
+        y: contentTop,
+        w: 3.0,
+        h: 0.46,
+        fill: { color: pal.accent },
+        line: { color: pal.accent, width: 0 },
+      });
+      slide.addText("★  القاعدة الذهبية", {
+        x: bodyX + bodyW - 2.95,
+        y: contentTop + 0.02,
+        w: 2.9,
+        h: 0.42,
+        fontSize: 14,
+        bold: true,
+        color: "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      const formulaRaw = String(c.rule || c.formula || c.ruleMain || sl.title || "");
+      const formulaText = formatScientificText(
+        formulaRaw.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1 ÷ $2)")
+      );
+      const exText = formatScientificText(String(c.example || c.ruleSub || ""));
+
+      const mainH = exText ? 2.55 : 3.85;
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: bodyX,
+        y: contentTop + 0.58,
+        w: bodyW,
+        h: mainH,
+        fill: cardFill,
+        line: { color: pal.accent, width: 2.5 },
+      });
+      slide.addText(formulaText, {
+        x: bodyX + 0.25,
+        y: contentTop + 0.72,
+        w: bodyW - 0.5,
+        h: mainH - 0.28,
+        fontSize: fitFont(formulaText, 24, 55, 14),
+        bold: true,
+        color: isStorybook ? "92400E" : pal.accent,
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      if (exText) {
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: bodyX,
+          y: contentTop + 3.28,
+          w: bodyW,
+          h: 1.35,
+          fill: altFill,
+          line: { color: pal.accent2, width: 1.8 },
+        });
+        slide.addText(`💡 مثال تطبيقي:  ${exText}`, {
+          x: bodyX + 0.2,
+          y: contentTop + 3.36,
+          w: bodyW - 0.4,
+          h: 1.18,
+          fontSize: fitFont(exText, 16, 75, 12),
+          bold: true,
+          color: effPal.ink,
+          fontFace,
+          align: "right",
+          valign: "middle",
+          rtlMode: true,
+        });
+      }
+    } else if (sl.layout === "mindmap") {
+      // === LAYOUT 5: MINDMAP ===
+      const centerTopic = formatScientificText(
+        String(c.centerTopic || sl.title || "الفكرة الرئيسية")
+      );
+      const branches = extractStringArray(c.branches || c.nodes).slice(0, 6);
+
+      const hubX = 4.92;
+      const hubY = contentTop + availH / 2 - 0.55;
+      const hubW = 3.5;
+      const hubH = 1.1;
+      const hubMidY = hubY + hubH / 2;
+
+      const rowGap = Math.min(1.52, availH / 3);
+      branches.forEach((_, i) => {
+        const isRight = i % 2 === 0;
+        const row = Math.floor(i / 2);
+        const colColor = pal.jewels[i % pal.jewels.length];
+        const by = contentTop + 0.1 + row * rowGap;
+        const bMidY = by + 0.5;
+
+        if (isRight) {
+          const spineX = 8.74;
+          slide.addShape(pptx.ShapeType.rect, {
+            x: hubX + hubW,
+            y: hubMidY - 0.025,
+            w: spineX - (hubX + hubW),
+            h: 0.05,
+            fill: { color: colColor },
+            line: { color: colColor, width: 0 },
           });
-          slide.addImage({
-            data: imgData,
-            x: 0.68,
-            y: contentTop + 0.12,
-            w: 3.94,
-            h: 4.0,
-            sizing: { type: "contain", w: 3.94, h: 4.0 },
+          slide.addShape(pptx.ShapeType.rect, {
+            x: spineX - 0.025,
+            y: Math.min(hubMidY, bMidY),
+            w: 0.05,
+            h: Math.max(0.05, Math.abs(hubMidY - bMidY)),
+            fill: { color: colColor },
+            line: { color: colColor, width: 0 },
+          });
+          slide.addShape(pptx.ShapeType.rect, {
+            x: spineX,
+            y: bMidY - 0.025,
+            w: 9.12 - spineX,
+            h: 0.05,
+            fill: { color: colColor },
+            line: { color: colColor, width: 0 },
           });
         } else {
-          slide.addImage({
-            data: panelVisual,
-            x: 0.55,
-            y: contentTop,
-            w: 4.2,
-            h: 4.2,
-            sizing: { type: "contain", w: 4.2, h: 4.2 },
+          const spineX = 4.58;
+          slide.addShape(pptx.ShapeType.rect, {
+            x: spineX,
+            y: hubMidY - 0.025,
+            w: hubX - spineX,
+            h: 0.05,
+            fill: { color: colColor },
+            line: { color: colColor, width: 0 },
+          });
+          slide.addShape(pptx.ShapeType.rect, {
+            x: spineX - 0.025,
+            y: Math.min(hubMidY, bMidY),
+            w: 0.05,
+            h: Math.max(0.05, Math.abs(hubMidY - bMidY)),
+            fill: { color: colColor },
+            line: { color: colColor, width: 0 },
+          });
+          slide.addShape(pptx.ShapeType.rect, {
+            x: 4.18,
+            y: bMidY - 0.025,
+            w: spineX - 4.18,
+            h: 0.05,
+            fill: { color: colColor },
+            line: { color: colColor, width: 0 },
           });
         }
+      });
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: hubX,
+        y: hubY,
+        w: hubW,
+        h: hubH,
+        fill: { color: pal.accent },
+        line: { color: "FFFFFF", width: 2 },
+      });
+      slide.addText(centerTopic, {
+        x: hubX + 0.12,
+        y: hubY + 0.08,
+        w: hubW - 0.24,
+        h: hubH - 0.16,
+        fontSize: fitFont(centerTopic, 18, 26, 13),
+        bold: true,
+        color: "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      branches.forEach((br, i) => {
+        const isRight = i % 2 === 0;
+        const row = Math.floor(i / 2);
+        const bx = isRight ? 9.12 : 0.68;
+        const by = contentTop + 0.1 + row * rowGap;
+        const colColor = pal.jewels[i % pal.jewels.length];
+        const bTxt = formatScientificText(br);
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: bx,
+          y: by,
+          w: 3.52,
+          h: 1.0,
+          fill: cardFill,
+          line: { color: colColor, width: 2 },
+        });
+        slide.addText(bTxt, {
+          x: bx + 0.14,
+          y: by + 0.08,
+          w: 3.24,
+          h: 0.84,
+          fontSize: fitFont(bTxt, 14, 34, 11),
+          bold: true,
+          color: effPal.ink,
+          fontFace,
+          align: "center",
+          valign: "middle",
+          rtlMode: true,
+        });
+      });
+    } else if (sl.layout === "bilingual") {
+      // === LAYOUT 6: BILINGUAL ===
+      const arText = formatScientificText(String(c.arText || ""));
+      const enText = String(c.enText || "");
+      const arNote = formatScientificText(String(c.arNote || ""));
+      const enNote = String(c.enNote || "");
+      const colH = availH - 0.1;
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 6.9,
+        y: contentTop,
+        w: 5.83,
+        h: colH,
+        fill: cardFill,
+        line: { color: pal.accent, width: 2 },
+      });
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 7.0,
+        y: contentTop + 0.1,
+        w: 5.63,
+        h: 0.54,
+        fill: { color: pal.accent },
+        line: { color: pal.accent, width: 0 },
+      });
+      slide.addText("العربية", {
+        x: 7.1,
+        y: contentTop + 0.12,
+        w: 5.43,
+        h: 0.5,
+        fontSize: 16,
+        bold: true,
+        color: "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+      const fullAr = `${arText}${arNote ? `\n\n${arNote}` : ""}`;
+      slide.addText(fullAr, {
+        x: 7.1,
+        y: contentTop + 0.8,
+        w: 5.43,
+        h: colH - 0.95,
+        fontSize: fitFont(fullAr, 20, 75, 13),
+        bold: true,
+        color: effPal.ink,
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.6,
+        y: contentTop,
+        w: 5.83,
+        h: colH,
+        fill: cardFill,
+        line: { color: pal.accent2, width: 2 },
+      });
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.7,
+        y: contentTop + 0.1,
+        w: 5.63,
+        h: 0.54,
+        fill: { color: pal.accent2 },
+        line: { color: pal.accent2, width: 0 },
+      });
+      slide.addText("English", {
+        x: 0.8,
+        y: contentTop + 0.12,
+        w: 5.43,
+        h: 0.5,
+        fontSize: 16,
+        bold: true,
+        color: "FFFFFF",
+        fontFace: "Arial",
+        align: "center",
+        valign: "middle",
+      });
+      const fullEn = `${enText}${enNote ? `\n\n${enNote}` : ""}`;
+      slide.addText(fullEn, {
+        x: 0.8,
+        y: contentTop + 0.8,
+        w: 5.43,
+        h: colH - 0.95,
+        fontSize: fitFont(fullEn, 19, 80, 12),
+        bold: true,
+        color: effPal.ink,
+        fontFace: "Arial",
+        align: "center",
+        valign: "middle",
+      });
+    } else if (sl.layout === "chart") {
+      // === LAYOUT 7: CHART ===
+      const items =
+        Array.isArray(c.chartData) && c.chartData.length > 0
+          ? (c.chartData as Array<{ label: string; value: number }>)
+          : [
+              { label: "مصر", value: 85 },
+              { label: "السعودية", value: 72 },
+              { label: "المغرب", value: 64 },
+              { label: "الإمارات", value: 91 },
+            ];
+      const maxVal = Math.max(1, ...items.map((it) => Number(it.value) || 0));
+      const count = Math.min(6, items.length);
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.6,
+        y: contentTop,
+        w: 12.13,
+        h: availH - 0.08,
+        fill: cardFill,
+        line: { color: effPal.cardBorder, width: 1.5 },
+      });
+
+      const baseY = contentTop + availH - 0.78;
+      const maxH = availH - 1.55;
+      const gap = 0.32;
+      const totalW = 10.6;
+      const barW = Math.min(1.5, (totalW - gap * (count - 1)) / count);
+      const startX = (13.33 - (barW * count + gap * (count - 1))) / 2;
+
+      items.slice(0, count).forEach((it, bIdx) => {
+        const val = Math.max(0, Number(it.value) || 0);
+        const bh = Math.max(0.28, (val / maxVal) * maxH);
+        const bx = startX + bIdx * (barW + gap);
+        const barCol = pal.jewels[bIdx % pal.jewels.length];
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: bx,
+          y: baseY - bh,
+          w: barW,
+          h: bh,
+          fill: { color: barCol },
+          line: { color: barCol, width: 0 },
+        });
+        slide.addText(String(val), {
+          x: bx,
+          y: baseY - bh - 0.38,
+          w: barW,
+          h: 0.34,
+          fontSize: 13,
+          bold: true,
+          color: barCol,
+          fontFace,
+          align: "center",
+          valign: "middle",
+        });
+        slide.addText(String(it.label || ""), {
+          x: bx - 0.12,
+          y: baseY + 0.08,
+          w: barW + 0.24,
+          h: 0.45,
+          fontSize: 13,
+          bold: true,
+          color: effPal.ink,
+          fontFace,
+          align: "center",
+          rtlMode: true,
+        });
+      });
+    } else if (sl.layout === "table") {
+      // === LAYOUT 8: TABLE ===
+      const rows =
+        Array.isArray(c.tableRows) && c.tableRows.length > 0
+          ? (c.tableRows as string[][])
+          : [
+              ["وجه المقارنة", "العمود الأول", "العمود الثاني"],
+              ["المفهوم", "—", "—"],
+            ];
+      const tableRows = rows.slice(0, 7).map((row, rIdx) => {
+        const reversed = [...row].reverse();
+        return reversed.map((cell, cIdx) => {
+          const isHeader = rIdx === 0;
+          const isRightCol = cIdx === reversed.length - 1;
+          return {
+            text: formatScientificText(String(cell || "")),
+            options: {
+              fill: {
+                color: isHeader
+                  ? slideAccent
+                  : rIdx % 2 === 1
+                  ? effPal.cardBg
+                  : effPal.cardAlt,
+              },
+              color: isHeader ? "FFFFFF" : isRightCol ? slideAccent : effPal.ink,
+              bold: isHeader || isRightCol,
+              fontSize: isHeader ? 14 : 12,
+              fontFace,
+              align: "center" as const,
+              valign: "middle" as const,
+            },
+          };
+        });
+      });
+
+      slide.addTable(tableRows, {
+        x: 0.6,
+        y: contentTop + 0.05,
+        w: 12.13,
+        h: availH - 0.15,
+        border: { pt: 1.2, color: slideAccent },
+      });
+    } else if (sl.layout === "endscreen") {
+      // === LAYOUT 9: ENDSCREEN ===
+      const nextLbl = String(c.nextLabel || "الدرس التالي الموصى به");
+      const plLbl = String(c.playlistLabel || "قائمة تشغيل الوحدة الكاملة");
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 6.9,
+        y: contentTop + 0.15,
+        w: 5.8,
+        h: 2.5,
+        fill: cardFill,
+        line: { color: pal.accent, width: 2.5, dashType: "dash" },
+      });
+      slide.addText(`▶  ${nextLbl}`, {
+        x: 7.1,
+        y: contentTop + 0.85,
+        w: 5.4,
+        h: 1.1,
+        fontSize: 19,
+        bold: true,
+        color: pal.accent,
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.6,
+        y: contentTop + 0.15,
+        w: 5.8,
+        h: 2.5,
+        fill: cardFill,
+        line: { color: pal.accent2, width: 2.5, dashType: "dash" },
+      });
+      slide.addText(`📚  ${plLbl}`, {
+        x: 0.8,
+        y: contentTop + 0.85,
+        w: 5.4,
+        h: 1.1,
+        fontSize: 19,
+        bold: true,
+        color: pal.accent2,
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 2.9,
+        y: contentTop + 3.1,
+        w: 7.53,
+        h: 0.85,
+        fill: { color: "EF4444" },
+        line: { color: "FFFFFF", width: 1.5 },
+      });
+      slide.addText(`🔔  اشترك في قناة ${brandName || "أستاذ موشن PRO"}`, {
+        x: 3.05,
+        y: contentTop + 3.15,
+        w: 7.23,
+        h: 0.75,
+        fontSize: 19,
+        bold: true,
+        color: "FFFFFF",
+        fontFace,
+        align: "center",
+        valign: "middle",
+        rtlMode: true,
+      });
+    } else if (sl.layout === "stats") {
+      // === LAYOUT 10: STATS ===
+      const rawStats = Array.isArray(c.stats)
+        ? (c.stats as Array<{ value: string; label: string }>)
+        : Array.isArray(c.items)
+        ? (c.items as Array<{ value: string; label: string }>)
+        : [];
+      const visibleStats = rawStats.slice(0, 4);
+      const cols = Math.max(1, visibleStats.length);
+      const gap = 0.3;
+      const w = (12.13 - (cols - 1) * gap) / cols;
+      const cardH = Math.min(4.0, availH - 0.2);
+
+      visibleStats.forEach((st, i) => {
+        const x = 12.73 - (i + 1) * w - i * gap;
+        const kpiColor = pal.jewels[i % pal.jewels.length];
+        const valTxt = formatScientificText(String(st?.value || ""));
+        const lblTxt = formatScientificText(String(st?.label || ""));
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x,
+          y: contentTop + 0.12,
+          w,
+          h: cardH,
+          fill: cardFill,
+          line: { color: kpiColor, width: 2 },
+        });
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: x + 0.12,
+          y: contentTop + 0.22,
+          w: w - 0.24,
+          h: 0.14,
+          fill: { color: kpiColor },
+          line: { color: kpiColor, width: 0 },
+        });
+        slide.addText(valTxt, {
+          x: x + 0.1,
+          y: contentTop + 0.65,
+          w: w - 0.2,
+          h: 1.35,
+          fontSize: fitFont(valTxt, cols >= 4 ? 26 : 34, 8, 16),
+          bold: true,
+          color: kpiColor,
+          fontFace,
+          align: "center",
+          valign: "middle",
+        });
+        slide.addShape(pptx.ShapeType.rect, {
+          x: x + w * 0.25,
+          y: contentTop + 2.12,
+          w: w * 0.5,
+          h: 0.04,
+          fill: { color: kpiColor },
+          line: { color: kpiColor, width: 0 },
+        });
+        slide.addText(lblTxt, {
+          x: x + 0.14,
+          y: contentTop + 2.3,
+          w: w - 0.28,
+          h: cardH - 2.35,
+          fontSize: fitFont(lblTxt, cols >= 4 ? 13 : 16, 40, 11),
+          bold: true,
+          color: effPal.ink,
+          fontFace,
+          align: "center",
+          valign: "top",
+          rtlMode: true,
+        });
+      });
+    } else if (sl.layout === "quiz") {
+      // === LAYOUT 11: QUIZ ===
+      const qText = formatScientificText(String(c.quizQ || c.question || ""));
+      const opts = extractStringArray(c.quizOpts || c.options).slice(0, 4);
+      const correct = Number(c.quizCorrect ?? 0);
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: bodyX,
+        y: contentTop,
+        w: bodyW,
+        h: 0.96,
+        fill: altFill,
+        line: { color: pal.accent, width: 1.8 },
+      });
+      slide.addText(`❓  ${qText}`, {
+        x: bodyX + 0.16,
+        y: contentTop + 0.06,
+        w: bodyW - 0.32,
+        h: 0.84,
+        fontSize: fitFont(qText, 17, 55, 12),
+        bold: true,
+        color: effPal.ink,
+        fontFace,
+        align: "right",
+        valign: "middle",
+        rtlMode: true,
+      });
+
+      const optAreaH = availH - 1.12;
+      const optCount = Math.max(1, opts.length);
+      const optStep = Math.min(0.92, optAreaH / optCount);
+      const optH = Math.max(0.56, optStep - 0.1);
+      const optLetters = ["أ", "ب", "ج", "د"];
+
+      opts.forEach((opt, i) => {
+        const isRight = i === correct;
+        const oy = contentTop + 1.1 + i * optStep;
+        const badgeCol = isRight ? "10B981" : pal.jewels[i % pal.jewels.length];
+        const oTxt = formatScientificText(opt);
+
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: bodyX,
+          y: oy,
+          w: bodyW,
+          h: optH,
+          fill: isRight ? { color: "065F46" } : cardFill,
+          line: { color: isRight ? "10B981" : badgeCol, width: isRight ? 2.4 : 1.4 },
+        });
+
+        const bSz = Math.min(0.42, optH - 0.14);
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: bodyX + bodyW - 0.16 - bSz,
+          y: oy + (optH - bSz) / 2,
+          w: bSz,
+          h: bSz,
+          fill: { color: badgeCol },
+          line: { color: badgeCol, width: 0 },
+        });
+        slide.addText(isRight ? "✓" : optLetters[i] || String(i + 1), {
+          x: bodyX + bodyW - 0.16 - bSz,
+          y: oy + (optH - bSz) / 2,
+          w: bSz,
+          h: bSz,
+          fontSize: 13,
+          bold: true,
+          color: "FFFFFF",
+          fontFace,
+          align: "center",
+          valign: "middle",
+        });
+
+        slide.addText(oTxt, {
+          x: bodyX + 0.16,
+          y: oy + 0.04,
+          w: bodyW - 0.86,
+          h: optH - 0.08,
+          fontSize: fitFont(oTxt, 15, 50, 11),
+          bold: true,
+          color: isRight ? "FFFFFF" : effPal.ink,
+          fontFace,
+          align: "right",
+          valign: "middle",
+          rtlMode: true,
+        });
+      });
+    }
+
+    // Left Visual Panel (in Editorial mode OR when a custom photo imgData is attached)
+    if (panelVisual) {
+      const panelH = Math.min(4.35, availH - 0.1);
+      if (imgData) {
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 0.55,
+          y: contentTop,
+          w: 4.18,
+          h: panelH,
+          fill: cardFill,
+          line: { color: slideAccent, width: 2 },
+        });
+        slide.addImage({
+          data: imgData,
+          x: 0.68,
+          y: contentTop + 0.12,
+          w: 3.92,
+          h: panelH - 0.24,
+          sizing: { type: "contain", w: 3.92, h: panelH - 0.24 },
+        });
+      } else {
+        slide.addImage({
+          data: panelVisual,
+          x: 0.55,
+          y: contentTop,
+          w: 4.18,
+          h: panelH,
+          sizing: { type: "contain", w: 4.18, h: panelH },
+        });
       }
     }
 
-    // === LUXURY FOOTER ===
-    slide.addShape(pptx.ShapeType.rect, {
-      x: 0.5,
-      y: 6.84,
-      w: 12.33,
-      h: 0.025,
-      fill: { color: pal.cardBorder },
-      line: { color: pal.cardBorder, width: 0 },
-    });
-    slide.addShape(pptx.ShapeType.rect, {
-      x: 10.6,
-      y: 6.84,
-      w: 2.23,
-      h: 0.035,
-      fill: { color: slideAccent },
-      line: { color: slideAccent, width: 0 },
-    });
-
-    slide.addText(brandName || "أستاذ موشن PRO", {
-      x: 8.5,
-      y: 6.92,
-      w: 4.3,
-      h: 0.35,
-      fontSize: 11,
-      bold: true,
-      color: pal.sub,
-      fontFace,
-      align: "right",
-      rtlMode: true,
-    });
-
-    const footerMeta = [lessonTitle, grade].filter(Boolean).join(" • ");
-    if (footerMeta) {
-      slide.addText(footerMeta, {
-        x: 0.5,
+    // === FOOTER ===
+    if (!isStorybook) {
+      slide.addShape(pptx.ShapeType.rect, {
+        x: 0.55,
+        y: 6.84,
+        w: 12.23,
+        h: 0.02,
+        fill: { color: pal.cardBorder },
+        line: { color: pal.cardBorder, width: 0 },
+      });
+      slide.addText(brandName || "أستاذ موشن PRO", {
+        x: 8.5,
         y: 6.92,
-        w: 6.5,
-        h: 0.35,
+        w: 4.28,
+        h: 0.34,
         fontSize: 10,
+        bold: true,
         color: pal.sub,
         fontFace,
-        align: "left",
+        align: "right",
         rtlMode: true,
       });
+      const footerMeta = [lessonTitle, grade].filter(Boolean).join(" • ");
+      if (footerMeta) {
+        slide.addText(footerMeta, {
+          x: 0.55,
+          y: 6.92,
+          w: 6.5,
+          h: 0.34,
+          fontSize: 10,
+          color: pal.sub,
+          fontFace,
+          align: "left",
+          rtlMode: true,
+        });
+      }
     }
   });
 

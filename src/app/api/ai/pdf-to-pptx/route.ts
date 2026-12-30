@@ -23,13 +23,20 @@ const VALID_LAYOUTS = new Set([
   "endscreen",
 ]);
 
-function normalizeSlide(raw: Record<string, unknown>, idx: number) {
-  const layoutStr = String(raw?.layout || (idx === 0 ? "cover" : "bullets"));
-  const layout = VALID_LAYOUTS.has(layoutStr)
+function normalizeSlide(
+  raw: Record<string, unknown>,
+  idx: number,
+  allowCover = true
+) {
+  const layoutStr = String(raw?.layout || (idx === 0 && allowCover ? "cover" : "bullets"));
+  let layout = VALID_LAYOUTS.has(layoutStr)
     ? layoutStr
-    : idx === 0
+    : idx === 0 && allowCover
     ? "cover"
     : "bullets";
+  if (!allowCover && layout === "cover") {
+    layout = "bullets";
+  }
   const content =
     raw?.content && typeof raw.content === "object"
       ? (raw.content as Record<string, unknown>)
@@ -293,6 +300,9 @@ ${JSON.stringify(slide, null, 2)}
       pageRange = "",
       deckMode = "lesson",
       density = "balanced",
+      batchIndex = 0,
+      totalBatches = 1,
+      batchPageCount = 0,
     } = body as {
       pdfBase64?: string;
       extractedText?: string;
@@ -306,6 +316,9 @@ ${JSON.stringify(slide, null, 2)}
       pageRange?: string;
       deckMode?: "lesson" | "revision" | "exec" | "quiz";
       density?: "visual" | "balanced" | "detailed";
+      batchIndex?: number;
+      totalBatches?: number;
+      batchPageCount?: number;
     };
 
     const validPageImages = Array.isArray(pageImages)
@@ -324,10 +337,32 @@ ${JSON.stringify(slide, null, 2)}
 
     const rawCount = Number(slideCount);
     const isAutoCount = !rawCount || rawCount <= 0;
+    const safeBatchIdx = Math.max(0, Number(batchIndex) || 0);
+    const safeTotalBatches = Math.max(1, Number(totalBatches) || 1);
+    const safeBatchPages = Math.max(0, Number(batchPageCount) || 0);
     const targetCount = isAutoCount ? 0 : Math.min(50, Math.max(4, rawCount));
+    const minBatchSlides =
+      safeBatchPages > 0
+        ? Math.max(8, Math.min(14, Math.round(safeBatchPages * 1.35)))
+        : 12;
+    const maxBatchSlides =
+      safeBatchPages > 0
+        ? Math.max(12, Math.min(20, Math.round(safeBatchPages * 2.2)))
+        : 28;
     const slideCountInstruction = isAutoCount
-      ? "لا تتقيد بعدد شرائح ثابت — حدّد عدد الشرائح تلقائياً حسب حجم وثراء محتوى الملف المرفق (مثلاً من 6 شرائح للملخص القصير، أو 15 إلى 35+ شريحة للدرس الطويل أو الكتاب) بحيث تغطي كل عنوان وفكرة ومعلومة مهمة بوضوح وراحة بصرية بدون حشو في الشريحة الواحدة وبدون اختصار مخل"
+      ? `ممنوع تماماً الاختصار الكسول في 10 شرائح! أنتج ما بين ${minBatchSlides} إلى ${maxBatchSlides} شريحة غنية ومفصلة تغطي كل درس وعنوان فرعي وتعريف وتاريخ ومقارنة ومعلومة في هذه الصفحات بدون حذف أو دمج مخل`
       : `مكوّن من **${targetCount} شرائح بالضبط**`;
+
+    let batchRule = '${batchRule}';
+    if (safeTotalBatches > 1) {
+      if (safeBatchIdx === 0) {
+        batchRule = `1. هذه هي الدفعة 1 من ${safeTotalBatches} من الكتاب: اجعل الشريحة الأولى "cover"، ولا تضع "endscreen" في النهاية لأن هناك دفعات تالية.`;
+      } else if (safeBatchIdx === safeTotalBatches - 1) {
+        batchRule = `1. هذه هي الدفعة الأخيرة (${safeBatchIdx + 1} من ${safeTotalBatches}) من الكتاب: لا تضع "cover" في البداية وابدأ مباشرة بمحتوى الصفحات، واختم بـ "quiz" ثم "endscreen".`;
+      } else {
+        batchRule = `1. هذه الدفعة رقم ${safeBatchIdx + 1} من ${safeTotalBatches} من الكتاب: لا تضع "cover" في البداية ولا "endscreen" في النهاية؛ ابدأ مباشرة بشرح محتوى هذه الصفحات بتنوع في القوالب.`;
+      }
+    }
 
     const toneInstruction =
       dialect === "egyptian"
@@ -382,7 +417,7 @@ ${toneInstruction}
 3. اختر أيقونة مناسبة لكل شريحة في حقل "icon" من القائمة: globe, compass, book, bulb, target, trophy, star, bolt, chart, map, scale, clock, flame, shield, sparkles.
 4. أضف ملاحظات شرح (speaker_notes) قوية ومفيدة لكل شريحة لتظهر في وضع المذيع (Presenter View) في PowerPoint وتُستخدم كسكريبت صوتي داخل الاستوديو.
 5. استخرج فقط الحقائق والأرقام والمعلومات الموجودة فعلياً في ملف الـ PDF.
-6. **إلزامي لكل شريحة**: أضف داخل "content" حقل "imagePrompt" باللغة الإنجليزية (جملة وصفية غنية لمشهد 3D Pixar / Disney Storybook Diorama يعبّر بدقة عن محتوى هذه الشريحة بالذات — مثل شخصيات تاريخية أو خريطة 3D أو تضاريس أو تجربة علمية أو معركة أو سفن تجارية أو حفظ سلام — بدون أي نصوص أو حروف داخل الصورة).
+6. **إلزامي لكل شريحة**: أضف داخل "content" حقل "imagePrompt" باللغة الإنجليزية (جملة قصيرة مركزة من 8 إلى 16 كلمة تصف مشهداً مجسماً 3D Pixar / Disney Storybook يعبّر عن محتوى هذه الشريحة بدقة — شخصيات أو خريطة أو تجربة أو معلم تاريخي — بدون أي نصوص أو حروف داخل الصورة).
 
 أرجع JSON صالح فقط (بدون أي markdown أو نص خارج الـ JSON) بهذا الشكل:
 {
@@ -440,8 +475,9 @@ ${toneInstruction}
       );
     }
 
+    const allowCover = safeBatchIdx === 0;
     const slides = rawSlides.map((s: unknown, idx: number) =>
-      normalizeSlide((s || {}) as Record<string, unknown>, idx)
+      normalizeSlide((s || {}) as Record<string, unknown>, idx, allowCover)
     );
 
     return NextResponse.json({

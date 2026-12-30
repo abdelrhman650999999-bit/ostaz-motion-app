@@ -237,17 +237,17 @@ function resolveTargetPages(rangeStr: string, totalPages: number): number[] {
         const b = Math.max(1, Math.min(totalPages, Number(m[2])));
         const start = Math.min(a, b);
         const end = Math.max(a, b);
-        for (let p = start; p <= end && picked.size < 40; p++) picked.add(p);
+        for (let p = start; p <= end && picked.size < 120; p++) picked.add(p);
       } else {
         const single = Number(part.trim());
-        if (single >= 1 && single <= totalPages && picked.size < 40) {
+        if (single >= 1 && single <= totalPages && picked.size < 120) {
           picked.add(single);
         }
       }
     }
   }
   if (picked.size > 0) return Array.from(picked).sort((a, b) => a - b);
-  const cap = Math.min(totalPages, 24);
+  const cap = Math.min(totalPages, 48);
   return Array.from({ length: cap }, (_, i) => i + 1);
 }
 
@@ -454,121 +454,195 @@ export default function PdfToPptxPage() {
     setUploadProgress(0);
     setUploadPhase("");
     try {
-      let extractedText = "";
-      const pageImages: string[] = [];
-      let inlineB64 = pdfBase64;
+      const mapRawSlide = (s: Record<string, unknown>, idx: number): DeckSlide => ({
+        ...(s as unknown as DeckSlide),
+        id: String(s?.id || `pdf-slide-${Date.now()}-${idx}`),
+        order_index: idx,
+        layout: String(s?.layout || (idx === 0 ? "cover" : "bullets")),
+        duration: Number(s?.duration) || (idx === 0 ? 5 : 7),
+        title: String(s?.title || `شريحة ${idx + 1}`),
+        subtitle: String(s?.subtitle || ""),
+        speaker_notes: String(s?.speaker_notes || ""),
+        icon: s?.icon ? String(s.icon) : "bulb",
+        content:
+          s?.content && typeof s.content === "object"
+            ? (s.content as Record<string, unknown>)
+            : {},
+      });
 
-      if (pdfFile.size > 2.5 * 1024 * 1024 || !inlineB64) {
+      const inlineB64 = pdfBase64;
+      const useLocalPdfJs = pdfFile.size > 2.5 * 1024 * 1024 || !inlineB64;
+
+      if (useLocalPdfJs) {
         setUploadPhase("جاري فتح الكتاب محلياً على جهازك (بدون استهلاك باقة)...");
-        setUploadProgress(5);
+        setUploadProgress(4);
         const pdfjsLib = await loadPdfJsFromCdn();
         const blobUrl = URL.createObjectURL(pdfFile);
+        const allSlides: DeckSlide[] = [];
+        let finalTitle = pdfFile.name.replace(/\.pdf$/i, "");
+        let finalSummary = "";
+        let failedBatches = 0;
+
         try {
           const pdfDoc = await pdfjsLib.getDocument(blobUrl).promise;
           const targetPages = resolveTargetPages(pageRange, pdfDoc.numPages);
-          const textChunks: string[] = [];
-          let totalImageBytes = 0;
-          const MAX_IMAGE_PAYLOAD = 2_800_000;
+          const batchSize = slideCount === 0 && targetPages.length > 8 ? 8 : targetPages.length;
+          const batches: number[][] = [];
+          for (let i = 0; i < targetPages.length; i += batchSize) {
+            batches.push(targetPages.slice(i, i + batchSize));
+          }
+          const totalBatches = batches.length;
 
-          for (let i = 0; i < targetPages.length; i++) {
-            const pNum = targetPages[i];
-            const pct = Math.min(95, 10 + Math.round(((i + 1) / targetPages.length) * 85));
-            setUploadProgress(pct);
+          for (let b = 0; b < totalBatches; b++) {
+            const batchPages = batches[b];
+            const textChunks: string[] = [];
+            const batchImages: string[] = [];
+            let batchImageBytes = 0;
+            const MAX_BATCH_IMAGE_BYTES = 1_600_000;
+
+            for (let j = 0; j < batchPages.length; j++) {
+              const pNum = batchPages[j];
+              const overallStep = b * batchSize + j + 1;
+              const pct = Math.min(92, 6 + Math.round((overallStep / targetPages.length) * 80));
+              setUploadProgress(pct);
+              setUploadPhase(
+                `جاري قراءة دفعة ${b + 1} من ${totalBatches} — صفحة ${pNum} (إجمالي الكتاب ${pdfDoc.numPages} صفحة)...`
+              );
+
+              const page = await pdfDoc.getPage(pNum);
+              const tc = await page.getTextContent().catch(() => ({ items: [] }));
+              const pageStr = tc.items
+                .map((it) => it.str || "")
+                .join(" ")
+                .replace(/\s+/g, " ")
+                .trim();
+
+              if (pageStr.length >= 90) {
+                textChunks.push(`[صفحة ${pNum}] ${pageStr}`);
+              } else if (batchImageBytes < MAX_BATCH_IMAGE_BYTES && batchImages.length < 10) {
+                const baseVp = page.getViewport({ scale: 1 });
+                const scale = Math.min(1.4, 920 / Math.max(1, baseVp.width));
+                const vp = page.getViewport({ scale });
+                const offCanvas = document.createElement("canvas");
+                offCanvas.width = Math.round(vp.width);
+                offCanvas.height = Math.round(vp.height);
+                const offCtx = offCanvas.getContext("2d");
+                if (offCtx) {
+                  offCtx.fillStyle = "#ffffff";
+                  offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+                  await page.render({ canvasContext: offCtx, viewport: vp }).promise;
+                  const jpegUrl = offCanvas.toDataURL("image/jpeg", 0.62);
+                  if (batchImageBytes + jpegUrl.length <= MAX_BATCH_IMAGE_BYTES) {
+                    batchImages.push(jpegUrl);
+                    batchImageBytes += jpegUrl.length;
+                  }
+                }
+              }
+            }
+
+            const batchText = textChunks.join("\n\n");
+            if (!batchText && batchImages.length === 0) {
+              continue;
+            }
+
             setUploadPhase(
-              `جاري قراءة وضغط صفحة ${pNum} (${i + 1} من ${targetPages.length} — إجمالي الكتاب ${pdfDoc.numPages} صفحة)...`
+              `جاري توليد شرائح الدفعة ${b + 1} من ${totalBatches} بالذكاء الاصطناعي (${allSlides.length} شريحة جاهزة)...`
             );
 
-            const page = await pdfDoc.getPage(pNum);
-            const tc = await page.getTextContent().catch(() => ({ items: [] }));
-            const pageStr = tc.items
-              .map((it) => it.str || "")
-              .join(" ")
-              .replace(/\s+/g, " ")
-              .trim();
-
-            if (pageStr.length >= 90) {
-              textChunks.push(`[صفحة ${pNum}] ${pageStr}`);
-            } else if (totalImageBytes < MAX_IMAGE_PAYLOAD && pageImages.length < 22) {
-              const baseVp = page.getViewport({ scale: 1 });
-              const scale = Math.min(1.5, 960 / Math.max(1, baseVp.width));
-              const vp = page.getViewport({ scale });
-              const offCanvas = document.createElement("canvas");
-              offCanvas.width = Math.round(vp.width);
-              offCanvas.height = Math.round(vp.height);
-              const offCtx = offCanvas.getContext("2d");
-              if (offCtx) {
-                offCtx.fillStyle = "#ffffff";
-                offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
-                await page.render({ canvasContext: offCtx, viewport: vp }).promise;
-                const jpegUrl = offCanvas.toDataURL("image/jpeg", 0.65);
-                if (totalImageBytes + jpegUrl.length <= MAX_IMAGE_PAYLOAD) {
-                  pageImages.push(jpegUrl);
-                  totalImageBytes += jpegUrl.length;
-                }
+            try {
+              const res = await fetch("/api/ai/pdf-to-pptx", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "generate",
+                  extractedText: batchText || undefined,
+                  pageImages: batchImages.length > 0 ? batchImages : undefined,
+                  fileName: pdfFile.name,
+                  slideCount,
+                  dialect,
+                  subject,
+                  grade,
+                  focusNotes,
+                  pageRange: `${batchPages[0]}-${batchPages[batchPages.length - 1]}`,
+                  deckMode,
+                  density,
+                  batchIndex: b,
+                  totalBatches,
+                  batchPageCount: batchPages.length,
+                }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data?.error || `تعذر تحليل الدفعة ${b + 1}`);
+              const rawSlides = Array.isArray(data.slides) ? data.slides : [];
+              if (b === 0) {
+                if (data.deckTitle) finalTitle = String(data.deckTitle);
+                if (data.summary) finalSummary = String(data.summary);
+              }
+              for (const raw of rawSlides) {
+                const sObj = (raw || {}) as Record<string, unknown>;
+                const lay = String(sObj.layout || "bullets");
+                if (b > 0 && lay === "cover") continue;
+                if (b < totalBatches - 1 && lay === "endscreen") continue;
+                allSlides.push(mapRawSlide(sObj, allSlides.length));
+              }
+              setDeckTitle(finalTitle);
+              setDeckSummary(finalSummary);
+              setSlides([...allSlides]);
+              if (b === 0) setSelectedIdx(0);
+            } catch (batchErr) {
+              failedBatches += 1;
+              if (allSlides.length === 0 && b === totalBatches - 1) {
+                throw batchErr;
               }
             }
           }
 
-          extractedText = textChunks.join("\n\n");
           await pdfDoc.destroy();
         } finally {
           URL.revokeObjectURL(blobUrl);
         }
 
-        if (!extractedText && pageImages.length === 0) {
-          throw new Error("تعذر قراءة صفحات هذا الملف. تأكد إنه غير محمي بكلمة مرور.");
+        if (allSlides.length === 0) {
+          throw new Error("تعذر قراءة أو توليد شرائح من هذا الملف. تأكد إنه غير محمي بكلمة مرور.");
         }
         setUploadProgress(100);
-        setUploadPhase("جاري بناء الشرائح بالذكاء الاصطناعي...");
-        inlineB64 = "";
+        setSelectedIdx(0);
+        setOkMsg(
+          failedBatches > 0
+            ? `تم بناء ${allSlides.length} شريحة بنجاح (تخطّى ${failedBatches} دفعة بسبب الضغط). اضغط الآن على "رسم مشاهد 3D Pixar"!`
+            : `تم تحليل المنهج بالكامل وبناء عرض ضخم من ${allSlides.length} شريحة بنجاح! اضغط الآن على "رسم مشاهد 3D Pixar".`
+        );
       } else {
         setUploadPhase("جاري تحليل الملف وبناء الشرائح بالذكاء الاصطناعي...");
+        const res = await fetch("/api/ai/pdf-to-pptx", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "generate",
+            pdfBase64: inlineB64,
+            fileName: pdfFile.name,
+            slideCount,
+            dialect,
+            subject,
+            grade,
+            focusNotes,
+            pageRange,
+            deckMode,
+            density,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "تعذر تحويل ملف PDF.");
+        const rawSlides = Array.isArray(data.slides) ? data.slides : [];
+        if (rawSlides.length === 0) throw new Error("لم يتم توليد شرائح من الملف.");
+        setDeckTitle(String(data.deckTitle || pdfFile.name.replace(/\.pdf$/i, "")));
+        setDeckSummary(String(data.summary || ""));
+        setSlides(
+          rawSlides.map((s: Record<string, unknown>, idx: number) => mapRawSlide(s, idx))
+        );
+        setSelectedIdx(0);
+        setOkMsg(`تم تحليل الـ PDF وبناء عرض مبهر من ${rawSlides.length} شريحة بنجاح!`);
       }
-
-      const res = await fetch("/api/ai/pdf-to-pptx", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "generate",
-          pdfBase64: inlineB64 || undefined,
-          extractedText: extractedText || undefined,
-          pageImages: pageImages.length > 0 ? pageImages : undefined,
-          fileName: pdfFile.name,
-          slideCount,
-          dialect,
-          subject,
-          grade,
-          focusNotes,
-          pageRange,
-          deckMode,
-          density,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "تعذر تحويل ملف PDF.");
-      const rawSlides = Array.isArray(data.slides) ? data.slides : [];
-      if (rawSlides.length === 0) throw new Error("لم يتم توليد شرائح من الملف.");
-      setDeckTitle(String(data.deckTitle || pdfFile.name.replace(/\.pdf$/i, "")));
-      setDeckSummary(String(data.summary || ""));
-      setSlides(
-        rawSlides.map((s: Record<string, unknown>, idx: number) => ({
-          ...(s as unknown as DeckSlide),
-          id: String(s?.id || `pdf-slide-${Date.now()}-${idx}`),
-          order_index: idx,
-          layout: String(s?.layout || (idx === 0 ? "cover" : "bullets")),
-          duration: Number(s?.duration) || (idx === 0 ? 5 : 7),
-          title: String(s?.title || `شريحة ${idx + 1}`),
-          subtitle: String(s?.subtitle || ""),
-          speaker_notes: String(s?.speaker_notes || ""),
-          icon: s?.icon ? String(s.icon) : "bulb",
-          content:
-            s?.content && typeof s.content === "object"
-              ? (s.content as Record<string, unknown>)
-              : {},
-        }))
-      );
-      setSelectedIdx(0);
-      setOkMsg(`تم تحليل الـ PDF وبناء عرض مبهر من ${rawSlides.length} شريحة بنجاح!`);
     } catch (err: unknown) {
       setErrMsg(
         err instanceof Error ? err.message : "حدث خطأ أثناء تحليل الـ PDF."
@@ -640,45 +714,63 @@ export default function PdfToPptxPage() {
   async function handleGenerateAll3DScenes() {
     if (slides.length === 0 || generatingScenes) return;
     setGeneratingScenes(true);
-    setErrMsg("");
-    setOkMsg("");
-    let done = 0;
-    let okCount = 0;
+    setErrMsg(null);
+    setOkMsg(null);
     const total = slides.length;
-    setSceneProgress(`جاري رسم 0 / ${total} مشهد 3D Pixar...`);
+    let okCount = slides.filter(
+      (s) => typeof (s.content as Record<string, unknown>)?.sceneBgUrl === "string" &&
+        String((s.content as Record<string, unknown>)?.sceneBgUrl).startsWith("data:image/")
+    ).length;
 
-    // Process 2 slides at a time for smooth mobile performance
-    for (let i = 0; i < total; i += 2) {
-      const batch = [i, i + 1].filter((idx) => idx < total);
-      await Promise.all(
-        batch.map(async (idx) => {
-          try {
-            const url = await generateSceneForSlide(slides[idx]);
-            okCount += 1;
-            setSlides((prev) =>
-              prev.map((item, k) =>
-                k === idx
-                  ? {
-                      ...item,
-                      content: { ...(item.content || {}), sceneBgUrl: url },
-                    }
-                  : item
-              )
-            );
-          } catch {
-            // Skip failed slide gracefully without blocking others
-          } finally {
-            done += 1;
-            setSceneProgress(`جاري رسم ${done} / ${total} مشهد 3D Pixar...`);
-          }
-        })
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    setSceneProgress(`جاري رسم مشهد 3D للشريحة 1 من ${total}...`);
+
+    // Sequential 1-by-1 with polite delay + 1 automatic retry to avoid rate limits (429)
+    for (let i = 0; i < total; i++) {
+      const existing = String(
+        (slides[i].content as Record<string, unknown>)?.sceneBgUrl || ""
       );
+      if (existing.startsWith("data:image/")) {
+        continue;
+      }
+      setSceneProgress(
+        `جاري رسم مشهد 3D للشريحة ${i + 1} من ${total} (نجح ${okCount})...`
+      );
+      let url = "";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          url = await generateSceneForSlide(slides[i]);
+          if (url) break;
+        } catch {
+          if (attempt === 0) await sleep(2000);
+        }
+      }
+      if (url) {
+        okCount += 1;
+        setSlides((prev) =>
+          prev.map((item, k) =>
+            k === i
+              ? {
+                  ...item,
+                  content: { ...(item.content || {}), sceneBgUrl: url },
+                }
+              : item
+          )
+        );
+      }
+      if (i < total - 1) {
+        await sleep(1500);
+      }
     }
 
     setGeneratingScenes(false);
     setSceneProgress("");
-    if (okCount > 0) {
-      setOkMsg(`تم رسم ${okCount} مشهد 3D Pixar فاخر بنجاح! نزّل البوربوينت الآن.`);
+    if (okCount === total) {
+      setOkMsg(`تم رسم كل الـ ${okCount} مشهد 3D Pixar بنجاح! نزّل البوربوينت الآن.`);
+    } else if (okCount > 0) {
+      setOkMsg(
+        `تم رسم ${okCount} من ${total} مشهد 3D Pixar! لو حابب تكمل الباقي اضغط نفس الزر مرة تانية (هيرسم الناقص فقط).`
+      );
     } else {
       setErrMsg("تعذر توليد مشاهد 3D حالياً — تأكد من الإنترنت وجرّب مرة أخرى.");
     }
@@ -1005,7 +1097,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v6.0
+                  v6.1
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
