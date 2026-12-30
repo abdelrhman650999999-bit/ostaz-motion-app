@@ -2,6 +2,140 @@ import { CanvasSlide } from "@/components/WhiteboardCanvas";
 import { formatScientificText } from "@/lib/formulaFormatter";
 import { pickLuxuryScene, renderLuxuryScenePNG } from "@/lib/luxuryArtEngine";
 
+export interface StorybookThemeSpec {
+  id: string;
+  isLight: boolean;
+  bg1: string;
+  bg2: string;
+  glow1: string;
+  glow2: string;
+  cardBg: string;
+  cardBorder: string;
+  cardShadow: string;
+  ink: string;
+  subInk: string;
+  accent: string;
+  accent2: string;
+  accents: string[];
+  badgeText: string;
+}
+
+const STORYBOOK_THEMES: Record<string, StorybookThemeSpec> = {
+  royal: {
+    id: "royal",
+    isLight: false,
+    bg1: "#090F1F",
+    bg2: "#13203E",
+    glow1: "#F59E0B",
+    glow2: "#38BDF8",
+    cardBg: "rgba(15, 25, 48, 0.84)",
+    cardBorder: "rgba(251, 191, 36, 0.28)",
+    cardShadow: "rgba(2, 6, 23, 0.55)",
+    ink: "#FFFFFF",
+    subInk: "#CBD5E1",
+    accent: "#F59E0B",
+    accent2: "#38BDF8",
+    accents: ["#F59E0B", "#38BDF8", "#10B981", "#A855F7", "#F97316"],
+    badgeText: "#0F172A",
+  },
+  modern: {
+    id: "modern",
+    isLight: true,
+    bg1: "#FAF7F2",
+    bg2: "#EFF6FF",
+    glow1: "#3B82F6",
+    glow2: "#F97316",
+    cardBg: "rgba(255, 255, 255, 0.94)",
+    cardBorder: "rgba(15, 23, 42, 0.1)",
+    cardShadow: "rgba(15, 23, 42, 0.12)",
+    ink: "#0F172A",
+    subInk: "#475569",
+    accent: "#2563EB",
+    accent2: "#F97316",
+    accents: ["#2563EB", "#F97316", "#059669", "#7C3AED", "#E11D48"],
+    badgeText: "#FFFFFF",
+  },
+  academic: {
+    id: "academic",
+    isLight: false,
+    bg1: "#05221A",
+    bg2: "#0B3A2C",
+    glow1: "#10B981",
+    glow2: "#FBBF24",
+    cardBg: "rgba(8, 42, 32, 0.86)",
+    cardBorder: "rgba(52, 211, 153, 0.28)",
+    cardShadow: "rgba(2, 18, 12, 0.55)",
+    ink: "#FEFCE8",
+    subInk: "#A7F3D0",
+    accent: "#FBBF24",
+    accent2: "#34D399",
+    accents: ["#FBBF24", "#34D399", "#38BDF8", "#FB923C", "#A78BFA"],
+    badgeText: "#05221A",
+  },
+  cyber: {
+    id: "cyber",
+    isLight: false,
+    bg1: "#0B0820",
+    bg2: "#1B1145",
+    glow1: "#22D3EE",
+    glow2: "#E879F9",
+    cardBg: "rgba(22, 16, 56, 0.84)",
+    cardBorder: "rgba(34, 211, 238, 0.34)",
+    cardShadow: "rgba(5, 3, 20, 0.6)",
+    ink: "#F8FAFC",
+    subInk: "#C4B5FD",
+    accent: "#22D3EE",
+    accent2: "#E879F9",
+    accents: ["#22D3EE", "#E879F9", "#A855F7", "#FACC15", "#34D399"],
+    badgeText: "#0B0820",
+  },
+  sunset: {
+    id: "sunset",
+    isLight: true,
+    bg1: "#FFFBF5",
+    bg2: "#FEF3C7",
+    glow1: "#F97316",
+    glow2: "#0D9488",
+    cardBg: "rgba(255, 255, 255, 0.95)",
+    cardBorder: "rgba(234, 88, 12, 0.16)",
+    cardShadow: "rgba(180, 83, 9, 0.12)",
+    ink: "#1E1B4B",
+    subInk: "#57534E",
+    accent: "#EA580C",
+    accent2: "#0D9488",
+    accents: ["#EA580C", "#0D9488", "#D97706", "#2563EB", "#DB2777"],
+    badgeText: "#FFFFFF",
+  },
+  pharaonic: {
+    id: "pharaonic",
+    isLight: false,
+    bg1: "#0A1733",
+    bg2: "#162C56",
+    glow1: "#EAB308",
+    glow2: "#06B6D4",
+    cardBg: "rgba(14, 30, 62, 0.88)",
+    cardBorder: "rgba(234, 179, 8, 0.42)",
+    cardShadow: "rgba(3, 8, 22, 0.6)",
+    ink: "#FEF9C3",
+    subInk: "#BAE6FD",
+    accent: "#EAB308",
+    accent2: "#06B6D4",
+    accents: ["#EAB308", "#06B6D4", "#F59E0B", "#38BDF8", "#F97316"],
+    badgeText: "#0A1733",
+  },
+};
+
+function resolveTheme(themeId?: string): StorybookThemeSpec {
+  const key = (themeId || "royal").toLowerCase();
+  if (STORYBOOK_THEMES[key]) return STORYBOOK_THEMES[key];
+  if (key.includes("light") || key.includes("white") || key.includes("paper")) return STORYBOOK_THEMES.modern;
+  if (key.includes("green") || key.includes("emerald") || key.includes("chalk")) return STORYBOOK_THEMES.academic;
+  if (key.includes("neon") || key.includes("purple") || key.includes("violet")) return STORYBOOK_THEMES.cyber;
+  if (key.includes("warm") || key.includes("orange") || key.includes("pop")) return STORYBOOK_THEMES.sunset;
+  if (key.includes("gold") || key.includes("egypt")) return STORYBOOK_THEMES.pharaonic;
+  return STORYBOOK_THEMES.royal;
+}
+
 function loadImageAsync(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     if (!src) {
@@ -99,7 +233,7 @@ function drawAutoFitArabicText(
   for (let size = opts.maxSize; size >= opts.minSize; size -= 2) {
     ctx.font = `${weight} ${size}px ${opts.fontFamily}`;
     const lines = wrapArabicLines(ctx, clean, w, opts.maxLines);
-    const lineHeight = size * 1.36;
+    const lineHeight = size * 1.35;
     const totalH = lines.length * lineHeight;
     const widest = lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
     if (totalH <= h && widest <= w + 6) {
@@ -117,12 +251,12 @@ function drawAutoFitArabicText(
   ctx.textAlign = align;
   ctx.textBaseline = "middle";
   if (opts.shadow) {
-    ctx.shadowColor = "rgba(2, 6, 23, 0.65)";
-    ctx.shadowBlur = 14;
+    ctx.shadowColor = "rgba(2, 6, 23, 0.5)";
+    ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 4;
   }
 
-  const lineHeight = chosenSize * 1.36;
+  const lineHeight = chosenSize * 1.35;
   const totalH = chosenLines.length * lineHeight;
   const startY = y + (h - totalH) / 2 + lineHeight / 2;
   const anchorX = align === "right" ? x + w : align === "left" ? x : x + w / 2;
@@ -134,12 +268,13 @@ function drawAutoFitArabicText(
   ctx.restore();
 }
 
-function drawCinemaGlassCard(
+function drawDesignerCard(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,
   h: number,
+  theme: StorybookThemeSpec,
   opts?: {
     accentColor?: string;
     fill?: string;
@@ -147,43 +282,41 @@ function drawCinemaGlassCard(
     accentSide?: "right" | "top" | "none";
   }
 ) {
-  const radius = opts?.radius ?? 20;
-  const accent = opts?.accentColor || "#F59E0B";
+  const radius = opts?.radius ?? 24;
+  const accent = opts?.accentColor || theme.accent;
   const accentSide = opts?.accentSide ?? "right";
 
   ctx.save();
-  ctx.shadowColor = "rgba(2, 6, 23, 0.45)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 10;
+  ctx.shadowColor = theme.cardShadow;
+  ctx.shadowBlur = theme.isLight ? 28 : 26;
+  ctx.shadowOffsetY = theme.isLight ? 12 : 10;
 
   drawRoundRect(ctx, x, y, w, h, radius);
-  ctx.fillStyle = opts?.fill || "rgba(15, 23, 42, 0.78)";
+  ctx.fillStyle = opts?.fill || theme.cardBg;
   ctx.fill();
 
   ctx.shadowColor = "transparent";
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  // Hairline modern glass border
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = theme.isLight ? 1.8 : 1.5;
+  ctx.strokeStyle = theme.cardBorder;
   ctx.stroke();
 
-  // Subtle top glass sheen
-  const sheen = ctx.createLinearGradient(x, y, x, y + Math.min(72, h * 0.45));
-  sheen.addColorStop(0, "rgba(255, 255, 255, 0.08)");
+  // Subtle top glossy light catch
+  const sheen = ctx.createLinearGradient(x, y, x, y + Math.min(80, h * 0.42));
+  sheen.addColorStop(0, theme.isLight ? "rgba(255, 255, 255, 0.75)" : "rgba(255, 255, 255, 0.09)");
   sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
-  drawRoundRect(ctx, x + 1, y + 1, w - 2, Math.min(72, h * 0.45), radius);
+  drawRoundRect(ctx, x + 2, y + 2, w - 4, Math.min(80, h * 0.42), radius);
   ctx.fillStyle = sheen;
   ctx.fill();
 
-  // Clean refined accent bar
   if (accentSide === "right") {
-    drawRoundRect(ctx, x + w - 7, y + 16, 4.5, h - 32, 3);
+    drawRoundRect(ctx, x + w - 8, y + 18, 5, h - 36, 3);
     ctx.fillStyle = accent;
     ctx.fill();
   } else if (accentSide === "top") {
-    drawRoundRect(ctx, x + 24, y + 2, w - 48, 4.5, 3);
+    drawRoundRect(ctx, x + 26, y + 2, w - 52, 5.5, 3);
     ctx.fillStyle = accent;
     ctx.fill();
   }
@@ -191,31 +324,55 @@ function drawCinemaGlassCard(
   ctx.restore();
 }
 
-function drawExecutiveBackdrop(
+function drawDesignerBackdrop(
   ctx: CanvasRenderingContext2D,
   W: number,
   H: number,
+  theme: StorybookThemeSpec,
   idx: number
 ) {
-  const palettes = [
-    ["#0B1120", "#13213D", "#1D4ED8"],
-    ["#0B1324", "#172554", "#D97706"],
-    ["#0A1622", "#0F2942", "#0EA5E9"],
-    ["#111322", "#1E1B4B", "#8B5CF6"],
-  ];
-  const [bg1, bg2, glow] = palettes[idx % palettes.length];
   const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, bg1);
-  grad.addColorStop(1, bg2);
+  grad.addColorStop(0, theme.bg1);
+  grad.addColorStop(1, theme.bg2);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // Soft studio ambient glow on left showcase side
-  const orb = ctx.createRadialGradient(W * 0.22, H * 0.48, 20, W * 0.22, H * 0.48, 520);
-  orb.addColorStop(0, `${glow}33`);
-  orb.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = orb;
+  // Soft studio ambient color orbs (modern Canva Pro / Gamma aesthetic)
+  const orb1X = idx % 2 === 0 ? W * 0.14 : W * 0.86;
+  const orb1 = ctx.createRadialGradient(orb1X, H * 0.22, 20, orb1X, H * 0.22, 460);
+  orb1.addColorStop(0, `${theme.glow1}${theme.isLight ? "22" : "2c"}`);
+  orb1.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = orb1;
   ctx.fillRect(0, 0, W, H);
+
+  const orb2X = idx % 2 === 0 ? W * 0.84 : W * 0.18;
+  const orb2 = ctx.createRadialGradient(orb2X, H * 0.82, 20, orb2X, H * 0.82, 480);
+  orb2.addColorStop(0, `${theme.glow2}${theme.isLight ? "1e" : "26"}`);
+  orb2.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = orb2;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle decorative geometric accent rings (clean modern infographic feel)
+  ctx.save();
+  ctx.strokeStyle = theme.isLight ? "rgba(15, 23, 42, 0.05)" : "rgba(255, 255, 255, 0.05)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(W * 0.08, H * 0.14, 150, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.08, H * 0.14, 210, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Subtle modern dot grid accent in top-left corner
+  ctx.fillStyle = theme.isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)";
+  for (let gx = 0; gx < 6; gx++) {
+    for (let gy = 0; gy < 4; gy++) {
+      ctx.beginPath();
+      ctx.arc(54 + gx * 22, 48 + gy * 22, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function extractStringArray(val: unknown): string[] {
@@ -235,10 +392,10 @@ function extractStringArray(val: unknown): string[] {
 }
 
 /**
- * v120 Cinema Keynote PRO Slide Renderer (1600x900 HD)
- * Modern Apple Keynote / Gamma.app editorial split-stage & frosted dark-glass layout.
- * Zero brown wood plaques, zero rainbow borders, crisp Arabic Cairo typography,
- * unobstructed 3D Pixar artwork showcase on the left.
+ * v122 Designer Studio PRO Slide Renderer (1600x900 HD)
+ * 6 Distinct Luxury Themes (Light Magazine, Sunset Pop, Royal Cinema, Cyber Neon, Emerald Academic, Pharaonic Gold)
+ * + Bento Grids, Vertical Infographic Pillars, Connected Bezier Mindmaps, Visual Milestone Timelines,
+ *   Kahoot-Style 2x2 Quiz Arenas, VS Compare Medallions, Spotlight Rules & Gradient Bar Charts.
  */
 export async function renderStorybookSlideHD(params: {
   slide: CanvasSlide;
@@ -249,6 +406,7 @@ export async function renderStorybookSlideHD(params: {
   grade: string;
   brandName: string;
   fontFamily?: string;
+  themeId?: string;
   fallbackSceneBgUrl?: string;
 }): Promise<string> {
   const {
@@ -260,6 +418,7 @@ export async function renderStorybookSlideHD(params: {
     grade,
     brandName,
     fontFamily = "Cairo, Tajawal, sans-serif",
+    themeId = "royal",
     fallbackSceneBgUrl = "",
   } = params;
 
@@ -282,6 +441,7 @@ export async function renderStorybookSlideHD(params: {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
+  const baseTheme = resolveTheme(themeId);
   const c = (slide.content || {}) as Record<string, unknown>;
   const ownSceneBgUrl =
     typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image")
@@ -301,10 +461,23 @@ export async function renderStorybookSlideHD(params: {
     slide.layout === "mindmap" ||
     slide.layout === "bilingual" ||
     slide.layout === "timeline" ||
+    slide.layout === "quiz" ||
     slide.layout === "stats";
 
-  // 1. BACKGROUND + 3D ARTWORK SHOWCASE
+  // 1. BACKGROUND + 3D ARTWORK OR DESIGNER STUDIO STAGE
   const bgImg = sceneBgUrl ? await loadImageAsync(sceneBgUrl) : null;
+  const hasReal3D = Boolean(bgImg);
+
+  // When a real 3D photo is full-bleed on a light theme, keep cards bright crisp glass or dark cinema veil
+  const activeTheme: StorybookThemeSpec = hasReal3D && baseTheme.isLight
+    ? {
+        ...baseTheme,
+        ink: "#0F172A",
+        subInk: "#334155",
+        cardBg: "rgba(255, 255, 255, 0.93)",
+      }
+    : baseTheme;
+
   if (bgImg) {
     const scale = Math.max(W / bgImg.width, H / bgImg.height);
     const dw = bgImg.width * scale;
@@ -312,15 +485,27 @@ export async function renderStorybookSlideHD(params: {
     ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
 
     if (isCover) {
-      // Netflix / Apple Keynote cinema bottom vignette for cover
       const covScrim = ctx.createLinearGradient(0, 0, 0, H);
-      covScrim.addColorStop(0, "rgba(6, 11, 25, 0.25)");
-      covScrim.addColorStop(0.45, "rgba(6, 11, 25, 0.55)");
+      covScrim.addColorStop(0, "rgba(6, 11, 25, 0.18)");
+      covScrim.addColorStop(0.42, "rgba(6, 11, 25, 0.52)");
       covScrim.addColorStop(1, "rgba(6, 11, 25, 0.94)");
       ctx.fillStyle = covScrim;
       ctx.fillRect(0, 0, W, H);
+    } else if (baseTheme.isLight) {
+      // Bright magazine frosted wash on light themes so 3D art glows softly behind crisp cards
+      const lightWash = ctx.createLinearGradient(0, 0, W, 0);
+      if (isFullWidthLayout) {
+        lightWash.addColorStop(0, "rgba(250, 247, 242, 0.86)");
+        lightWash.addColorStop(1, "rgba(250, 247, 242, 0.92)");
+      } else {
+        lightWash.addColorStop(0, "rgba(250, 247, 242, 0.05)");
+        lightWash.addColorStop(0.36, "rgba(250, 247, 242, 0.22)");
+        lightWash.addColorStop(0.46, "rgba(250, 247, 242, 0.88)");
+        lightWash.addColorStop(1, "rgba(250, 247, 242, 0.96)");
+      }
+      ctx.fillStyle = lightWash;
+      ctx.fillRect(0, 0, W, H);
     } else if (isFullWidthLayout) {
-      // Balanced luxury dark cinema tint so wide tables/comparisons are 100% legible
       const fullScrim = ctx.createLinearGradient(0, 0, 0, H);
       fullScrim.addColorStop(0, "rgba(7, 12, 26, 0.84)");
       fullScrim.addColorStop(0.5, "rgba(7, 12, 26, 0.72)");
@@ -328,33 +513,34 @@ export async function renderStorybookSlideHD(params: {
       ctx.fillStyle = fullScrim;
       ctx.fillRect(0, 0, W, H);
     } else {
-      // Split-Stage Cinema Blend: Left 40% crystal-clear 3D art, Right 60% silky dark editorial panel
       const splitScrim = ctx.createLinearGradient(0, 0, W, 0);
-      splitScrim.addColorStop(0, "rgba(7, 12, 26, 0.12)");
-      splitScrim.addColorStop(0.34, "rgba(7, 12, 26, 0.28)");
+      splitScrim.addColorStop(0, "rgba(7, 12, 26, 0.08)");
+      splitScrim.addColorStop(0.35, "rgba(7, 12, 26, 0.24)");
       splitScrim.addColorStop(0.46, "rgba(7, 12, 26, 0.84)");
       splitScrim.addColorStop(1, "rgba(7, 12, 26, 0.94)");
       ctx.fillStyle = splitScrim;
       ctx.fillRect(0, 0, W, H);
     }
   } else {
-    drawExecutiveBackdrop(ctx, W, H, idx);
-    if (!isCover && !isFullWidthLayout) {
+    drawDesignerBackdrop(ctx, W, H, activeTheme, idx);
+    // For non-full-width slides WITHOUT 3D art, render a sleek floating editorial art card on cover only;
+    // on content slides use full-width Bento Grids / Vertical Pillars so it looks like a $1,000 agency deck!
+    if (isCover) {
       const sceneId = pickLuxuryScene(
         slide.title || lessonTitle,
         slide.subtitle || "",
         subject,
-        slide.layout || "bullets",
+        "cover",
         idx
       );
       const artData = renderLuxuryScenePNG(
         sceneId,
         {
-          isDark: true,
-          cardBg: "0F172A",
-          cardAlt: "1E293B",
-          accent: "F59E0B",
-          accent2: "38BDF8",
+          isDark: !activeTheme.isLight,
+          cardBg: activeTheme.isLight ? "FFFFFF" : "0F172A",
+          cardAlt: activeTheme.isLight ? "F1F5F9" : "1E293B",
+          accent: activeTheme.accent.replace("#", ""),
+          accent2: activeTheme.accent2.replace("#", ""),
         },
         subject || "درس مرئي",
         false
@@ -362,16 +548,16 @@ export async function renderStorybookSlideHD(params: {
       const artImg = await loadImageAsync(artData);
       if (artImg) {
         ctx.save();
-        ctx.shadowColor = "rgba(2, 6, 23, 0.55)";
-        ctx.shadowBlur = 32;
-        drawRoundRect(ctx, 56, 150, 520, 580, 28);
-        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+        ctx.shadowColor = activeTheme.cardShadow;
+        ctx.shadowBlur = 36;
+        drawRoundRect(ctx, 84, 150, 480, 560, 34);
+        ctx.fillStyle = activeTheme.cardBg;
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = activeTheme.accent;
         ctx.stroke();
         ctx.clip();
-        ctx.drawImage(artImg, 56, 150, 520, 580);
+        ctx.drawImage(artImg, 84, 150, 480, 560);
         ctx.restore();
       }
     }
@@ -382,63 +568,65 @@ export async function renderStorybookSlideHD(params: {
   const metaPill = [subject, grade].filter(Boolean).join("  •  ");
 
   // =========================================================================
-  // COVER SLIDE — Editorial Cinema Keynote Hero
+  // COVER SLIDE — Magazine / Cinema Hero
   // =========================================================================
   if (isCover) {
+    const coverTextColor = hasReal3D ? "#FFFFFF" : activeTheme.ink;
+    const coverSubColor = hasReal3D ? "#E2E8F0" : activeTheme.subInk;
+    const coverRight = W - 90;
+    const coverBoxX = hasReal3D ? 140 : 620;
+    const coverBoxW = coverRight - coverBoxX;
+
     if (metaPill) {
       ctx.save();
       ctx.font = `800 22px ${fontFamily}`;
       ctx.direction = "rtl";
-      const pw = Math.min(540, ctx.measureText(metaPill).width + 54);
-      drawRoundRect(ctx, W - 90 - pw, 72, pw, 48, 24);
-      ctx.fillStyle = "rgba(245, 158, 11, 0.2)";
+      const pw = Math.min(540, ctx.measureText(metaPill).width + 58);
+      drawRoundRect(ctx, coverRight - pw, hasReal3D ? 72 : 165, pw, 50, 25);
+      ctx.fillStyle = activeTheme.accent;
       ctx.fill();
-      ctx.strokeStyle = "rgba(245, 158, 11, 0.7)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = "#FDE68A";
+      ctx.fillStyle = activeTheme.badgeText;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
-      ctx.fillText(metaPill, W - 116, 96);
+      ctx.fillText(metaPill, coverRight - 28, hasReal3D ? 97 : 190);
       ctx.restore();
     }
 
-    // Minimalist golden accent bar
-    drawRoundRect(ctx, W - 210, 440, 120, 6, 3);
-    ctx.fillStyle = "#F59E0B";
+    const titleTop = hasReal3D ? 440 : 255;
+    drawRoundRect(ctx, coverRight - 130, titleTop - 22, 130, 7, 4);
+    ctx.fillStyle = activeTheme.accent;
     ctx.fill();
 
-    // Big bold editorial title
-    drawAutoFitArabicText(ctx, titleStr, 120, 464, W - 210, 185, {
+    drawAutoFitArabicText(ctx, titleStr, coverBoxX, titleTop, coverBoxW, 210, {
       fontFamily,
-      maxSize: 72,
+      maxSize: 74,
       minSize: 38,
-      maxLines: 2,
-      color: "#FFFFFF",
+      maxLines: 3,
+      color: coverTextColor,
       align: "right",
       weight: "900",
-      shadow: true,
+      shadow: hasReal3D || !activeTheme.isLight,
     });
 
     if (subStr) {
-      drawAutoFitArabicText(ctx, subStr, 180, 654, W - 270, 86, {
+      drawAutoFitArabicText(ctx, subStr, coverBoxX, titleTop + 216, coverBoxW, 92, {
         fontFamily,
         maxSize: 32,
-        minSize: 22,
+        minSize: 20,
         maxLines: 2,
-        color: "#CBD5E1",
+        color: coverSubColor,
         align: "right",
         weight: "700",
       });
     }
 
-    // Clean bottom author line
+    // Bottom author signature pill
     ctx.save();
-    ctx.font = `700 24px ${fontFamily}`;
+    ctx.font = `800 24px ${fontFamily}`;
     ctx.direction = "rtl";
     ctx.textAlign = "right";
-    ctx.fillStyle = "#F59E0B";
-    ctx.fillText(brandName || "أستاذ موشن PRO", W - 90, H - 64);
+    ctx.fillStyle = activeTheme.accent;
+    ctx.fillText(`✦  ${brandName || "أستاذ موشن PRO"}`, coverRight, H - 64);
     ctx.restore();
 
     return canvas.toDataURL("image/jpeg", 0.92);
@@ -447,78 +635,88 @@ export async function renderStorybookSlideHD(params: {
   // =========================================================================
   // CONTENT SLIDE — Clean Editorial Header
   // =========================================================================
-  const contentX = isFullWidthLayout ? 80 : 640;
-  const contentW = isFullWidthLayout ? W - 160 : W - 710;
+  // Use full-width Bento/Infographic stage whenever layout is wide OR no 3D photo on left!
+  const useSplitStage = hasReal3D && !isFullWidthLayout;
+  const contentX = useSplitStage ? 640 : 84;
+  const contentW = useSplitStage ? W - 714 : W - 168;
 
-  // Minimalist gold eyebrow
   if (metaPill) {
     ctx.save();
-    ctx.font = `800 20px ${fontFamily}`;
+    ctx.font = `800 19px ${fontFamily}`;
     ctx.direction = "rtl";
+    const mw = Math.min(460, ctx.measureText(metaPill).width + 36);
+    drawRoundRect(ctx, contentX + contentW - mw, 42, mw, 36, 18);
+    ctx.fillStyle = `${activeTheme.accent}26`;
+    ctx.fill();
+    ctx.strokeStyle = `${activeTheme.accent}70`;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = activeTheme.accent;
     ctx.textAlign = "right";
-    ctx.fillStyle = "#F59E0B";
-    ctx.fillText(metaPill, contentX + contentW, 66);
+    ctx.textBaseline = "middle";
+    ctx.fillText(metaPill, contentX + contentW - 18, 60);
     ctx.restore();
   }
 
-  // Pure white editorial headline
-  drawAutoFitArabicText(ctx, titleStr, contentX, 82, contentW, subStr ? 84 : 96, {
+  drawAutoFitArabicText(ctx, titleStr, contentX, 88, contentW, subStr ? 80 : 94, {
     fontFamily,
-    maxSize: 46,
+    maxSize: 48,
     minSize: 26,
     maxLines: 2,
-    color: "#FFFFFF",
+    color: activeTheme.ink,
     align: "right",
     weight: "900",
-    shadow: true,
+    shadow: !activeTheme.isLight,
   });
 
   if (subStr) {
-    drawAutoFitArabicText(ctx, subStr, contentX, 166, contentW, 46, {
+    drawAutoFitArabicText(ctx, subStr, contentX, 170, contentW, 44, {
       fontFamily,
       maxSize: 24,
       minSize: 16,
       maxLines: 1,
-      color: "#94A3B8",
+      color: activeTheme.subInk,
       align: "right",
       weight: "700",
     });
   }
 
-  // Refined thin gold accent underline
   const lineY = subStr ? 222 : 192;
-  drawRoundRect(ctx, contentX + contentW - 110, lineY, 110, 4.5, 2.5);
-  ctx.fillStyle = "#F59E0B";
+  const barGrad = ctx.createLinearGradient(contentX + contentW, lineY, contentX + contentW - 150, lineY);
+  barGrad.addColorStop(0, activeTheme.accent);
+  barGrad.addColorStop(1, activeTheme.accent2);
+  drawRoundRect(ctx, contentX + contentW - 150, lineY, 150, 5.5, 3);
+  ctx.fillStyle = barGrad;
   ctx.fill();
 
-  const bodyTop = lineY + 26;
-  const bodyBottom = H - 72;
+  const bodyTop = lineY + 28;
+  const bodyBottom = H - 70;
   const availH = bodyBottom - bodyTop;
 
   // =========================================================================
-  // LAYOUTS
+  // LAYOUT 1: COMPARE (Side-by-side Cards + Glowing Central VS Medallion!)
   // =========================================================================
   if (slide.layout === "compare") {
     const leftTitle = String(c.leftTitle || "الجانب الأول");
     const rightTitle = String(c.rightTitle || "الجانب الثاني");
     const leftItems = extractStringArray(c.leftItems);
     const rightItems = extractStringArray(c.rightItems);
-    const colGap = 36;
+    const colGap = 54;
     const colW = (contentW - colGap) / 2;
 
     const cols = [
-      { x: contentX + colW + colGap, title: leftTitle, items: leftItems, accent: "#F59E0B" },
-      { x: contentX, title: rightTitle, items: rightItems, accent: "#38BDF8" },
+      { x: contentX + colW + colGap, title: leftTitle, items: leftItems, accent: activeTheme.accent },
+      { x: contentX, title: rightTitle, items: rightItems, accent: activeTheme.accent2 },
     ];
 
     for (const col of cols) {
-      drawCinemaGlassCard(ctx, col.x, bodyTop, colW, availH, {
+      drawDesignerCard(ctx, col.x, bodyTop, colW, availH, activeTheme, {
         accentColor: col.accent,
         accentSide: "top",
-        radius: 22,
+        radius: 26,
       });
 
-      drawAutoFitArabicText(ctx, col.title, col.x + 28, bodyTop + 26, colW - 56, 56, {
+      drawAutoFitArabicText(ctx, col.title, col.x + 30, bodyTop + 26, colW - 60, 58, {
         fontFamily,
         maxSize: 32,
         minSize: 20,
@@ -528,69 +726,204 @@ export async function renderStorybookSlideHD(params: {
         weight: "900",
       });
 
-      // Subtle divider
-      ctx.fillStyle = "rgba(255,255,255,0.1)";
-      ctx.fillRect(col.x + 28, bodyTop + 90, colW - 56, 1.5);
+      ctx.fillStyle = activeTheme.isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.1)";
+      ctx.fillRect(col.x + 30, bodyTop + 94, colW - 60, 1.5);
 
       const items = col.items.length ? col.items.slice(0, 5) : ["—"];
-      const rowH = Math.min(92, (availH - 120) / items.length);
+      const rowH = Math.min(92, (availH - 122) / items.length);
       items.forEach((it, i) => {
-        const iy = bodyTop + 106 + i * rowH;
-        drawAutoFitArabicText(ctx, `•  ${it}`, col.x + 28, iy, colW - 56, rowH - 8, {
+        const iy = bodyTop + 108 + i * rowH;
+        drawAutoFitArabicText(ctx, `◆  ${it}`, col.x + 30, iy, colW - 60, rowH - 8, {
           fontFamily,
           maxSize: 24,
           minSize: 16,
           maxLines: 2,
-          color: "#F1F5F9",
+          color: activeTheme.ink,
           align: "right",
           weight: "700",
         });
       });
     }
+
+    // Glowing VS medallion in the center between both cards!
+    const vsX = contentX + colW + colGap / 2;
+    const vsY = bodyTop + availH / 2;
+    ctx.save();
+    ctx.shadowColor = activeTheme.cardShadow;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(vsX, vsY, 36, 0, Math.PI * 2);
+    const vsGrad = ctx.createLinearGradient(vsX - 36, vsY - 36, vsX + 36, vsY + 36);
+    vsGrad.addColorStop(0, activeTheme.accent);
+    vsGrad.addColorStop(1, activeTheme.accent2);
+    ctx.fillStyle = vsGrad;
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = activeTheme.isLight ? "#FFFFFF" : "#0F172A";
+    ctx.stroke();
+    ctx.restore();
+    drawAutoFitArabicText(ctx, "VS", vsX - 30, vsY - 22, 60, 44, {
+      fontFamily,
+      maxSize: 24,
+      minSize: 16,
+      maxLines: 1,
+      color: "#FFFFFF",
+      align: "center",
+      weight: "900",
+    });
+
+  // =========================================================================
+  // LAYOUT 2: GOLDEN RULE (Spotlight Hero Box + Quote Watermark + Example)
+  // =========================================================================
   } else if (slide.layout === "rule") {
     const rawRule = String(c.rule || c.formula || "").trim();
     const notesText = String(slide.speaker_notes || "").trim();
-    const ruleText =
-      rawRule && rawRule !== subStr
-        ? rawRule
-        : notesText || subStr || titleStr;
+    const ruleText = rawRule && rawRule !== subStr ? rawRule : notesText || subStr || titleStr;
     const exampleText = String(c.example || c.note || "").trim();
 
-    const ruleH = exampleText ? availH * 0.54 : Math.min(availH * 0.72, 360);
-    drawCinemaGlassCard(ctx, contentX, bodyTop, contentW, ruleH, {
-      accentColor: "#F59E0B",
-      accentSide: "right",
-      radius: 24,
+    const ruleH = exampleText ? availH * 0.56 : Math.min(availH * 0.72, 370);
+    const ruleY = exampleText ? bodyTop : bodyTop + Math.max(0, (availH - ruleH) / 2);
+
+    drawDesignerCard(ctx, contentX, ruleY, contentW, ruleH, activeTheme, {
+      accentColor: activeTheme.accent,
+      accentSide: "top",
+      radius: 28,
     });
-    drawAutoFitArabicText(ctx, ruleText, contentX + 36, bodyTop + 28, contentW - 76, ruleH - 56, {
+
+    // Decorative giant quote watermark
+    ctx.save();
+    ctx.font = `900 130px ${fontFamily}`;
+    ctx.fillStyle = `${activeTheme.accent}22`;
+    ctx.fillText("❝", contentX + 36, ruleY + 115);
+    ctx.restore();
+
+    // Floating Golden Rule pill badge
+    const rbW = 220;
+    drawRoundRect(ctx, contentX + contentW - rbW - 32, ruleY - 20, rbW, 40, 20);
+    ctx.fillStyle = activeTheme.accent;
+    ctx.fill();
+    drawAutoFitArabicText(ctx, "★  القاعدة الذهبية", contentX + contentW - rbW - 32, ruleY - 20, rbW, 40, {
+      fontFamily,
+      maxSize: 20,
+      minSize: 14,
+      maxLines: 1,
+      color: activeTheme.badgeText,
+      align: "center",
+      weight: "900",
+    });
+
+    drawAutoFitArabicText(ctx, ruleText, contentX + 44, ruleY + 34, contentW - 88, ruleH - 64, {
       fontFamily,
       maxSize: 36,
       minSize: 22,
       maxLines: 4,
-      color: "#FFFFFF",
+      color: activeTheme.ink,
       align: "right",
       weight: "900",
     });
 
     if (exampleText) {
-      const exY = bodyTop + ruleH + 22;
-      const exH = availH - ruleH - 22;
-      drawCinemaGlassCard(ctx, contentX, exY, contentW, exH, {
-        accentColor: "#38BDF8",
-        fill: "rgba(15, 23, 42, 0.72)",
+      const exY = ruleY + ruleH + 24;
+      const exH = availH - ruleH - 24;
+      drawDesignerCard(ctx, contentX, exY, contentW, exH, activeTheme, {
+        accentColor: activeTheme.accent2,
         accentSide: "right",
-        radius: 20,
+        radius: 22,
       });
-      drawAutoFitArabicText(ctx, `مثال تطبيقي: ${exampleText}`, contentX + 32, exY + 16, contentW - 68, exH - 32, {
+      drawAutoFitArabicText(ctx, `💡 مثال تطبيقي:  ${exampleText}`, contentX + 36, exY + 16, contentW - 76, exH - 32, {
         fontFamily,
         maxSize: 26,
         minSize: 18,
         maxLines: 3,
-        color: "#E2E8F0",
+        color: activeTheme.ink,
         align: "right",
         weight: "700",
       });
     }
+
+  // =========================================================================
+  // LAYOUT 3: VISUAL CONNECTED TIMELINE (Glowing Spine + Milestone Nodes!)
+  // =========================================================================
+  } else if (slide.layout === "timeline") {
+    const rawSteps = extractStringArray(c.steps || c.events || c.bullets || c.items).slice(0, 4);
+    const steps = rawSteps.length ? rawSteps : [subStr || titleStr];
+    const spineY = bodyTop + 62;
+
+    // Horizontal glowing milestone spine
+    ctx.save();
+    const spineGrad = ctx.createLinearGradient(contentX + contentW, spineY, contentX, spineY);
+    spineGrad.addColorStop(0, activeTheme.accent);
+    spineGrad.addColorStop(1, activeTheme.accent2);
+    ctx.strokeStyle = spineGrad;
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(contentX + 70, spineY);
+    ctx.lineTo(contentX + contentW - 70, spineY);
+    ctx.stroke();
+    ctx.restore();
+
+    const gap = 24;
+    const cardW = (contentW - gap * (steps.length - 1)) / steps.length;
+    const cardY = spineY + 52;
+    const cardH = Math.min(360, availH - 120);
+
+    steps.forEach((step, i) => {
+      const col = activeTheme.accents[i % activeTheme.accents.length];
+      const cxCard = contentX + (steps.length - 1 - i) * (cardW + gap);
+      const nodeX = cxCard + cardW / 2;
+
+      // Vertical connector stem
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(nodeX, spineY + 26);
+      ctx.lineTo(nodeX, cardY);
+      ctx.stroke();
+
+      // Glowing milestone circle node
+      ctx.shadowColor = `${col}80`;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(nodeX, spineY, 28, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = activeTheme.isLight ? "#FFFFFF" : activeTheme.bg1;
+      ctx.stroke();
+      ctx.restore();
+
+      drawAutoFitArabicText(ctx, String(i + 1).padStart(2, "0"), nodeX - 24, spineY - 18, 48, 36, {
+        fontFamily,
+        maxSize: 22,
+        minSize: 14,
+        maxLines: 1,
+        color: "#FFFFFF",
+        align: "center",
+        weight: "900",
+      });
+
+      drawDesignerCard(ctx, cxCard, cardY, cardW, cardH, activeTheme, {
+        accentColor: col,
+        accentSide: "top",
+        radius: 22,
+      });
+
+      drawAutoFitArabicText(ctx, step, cxCard + 22, cardY + 26, cardW - 44, cardH - 48, {
+        fontFamily,
+        maxSize: 25,
+        minSize: 16,
+        maxLines: 5,
+        color: activeTheme.ink,
+        align: "center",
+        weight: "800",
+      });
+    });
+
+  // =========================================================================
+  // LAYOUT 4: MODERN TABLE
+  // =========================================================================
   } else if (slide.layout === "table") {
     const rowsRaw = Array.isArray(c.tableRows) ? (c.tableRows as unknown[][]) : [];
     const rows = rowsRaw.length
@@ -598,27 +931,27 @@ export async function renderStorybookSlideHD(params: {
       : [["البند", "التفاصيل"], [titleStr, subStr || "—"]];
     const colCount = Math.max(2, rows[0].length);
     const colW = contentW / colCount;
-    const rowH = Math.min(86, availH / rows.length);
+    const rowH = Math.min(88, availH / rows.length);
 
-    drawCinemaGlassCard(ctx, contentX, bodyTop, contentW, rowH * rows.length, {
+    drawDesignerCard(ctx, contentX, bodyTop, contentW, rowH * rows.length, activeTheme, {
       accentSide: "none",
-      radius: 20,
+      radius: 22,
     });
 
     rows.forEach((row, ri) => {
       const ry = bodyTop + ri * rowH;
       if (ri === 0) {
         ctx.save();
-        drawRoundRect(ctx, contentX, ry, contentW, rowH, 16);
-        ctx.fillStyle = "rgba(245, 158, 11, 0.24)";
+        drawRoundRect(ctx, contentX, ry, contentW, rowH, 18);
+        ctx.fillStyle = activeTheme.accent;
         ctx.fill();
         ctx.restore();
       } else if (ri % 2 === 0) {
-        ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+        ctx.fillStyle = activeTheme.isLight ? "rgba(15,23,42,0.035)" : "rgba(255,255,255,0.04)";
         ctx.fillRect(contentX, ry, contentW, rowH);
       }
       if (ri > 0) {
-        ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+        ctx.fillStyle = activeTheme.isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.08)";
         ctx.fillRect(contentX + 16, ry, contentW - 32, 1);
       }
       row.slice(0, colCount).forEach((cell, ci) => {
@@ -628,63 +961,82 @@ export async function renderStorybookSlideHD(params: {
           maxSize: ri === 0 ? 25 : 22,
           minSize: 15,
           maxLines: 2,
-          color: ri === 0 ? "#FDE68A" : "#F1F5F9",
+          color: ri === 0 ? activeTheme.badgeText : activeTheme.ink,
           align: "center",
           weight: ri === 0 ? "900" : "700",
         });
       });
     });
+
+  // =========================================================================
+  // LAYOUT 5: KAHOOT / ARENA 2x2 QUIZ
+  // =========================================================================
   } else if (slide.layout === "quiz") {
     const q = String(c.quizQ || titleStr);
     const opts = extractStringArray(c.quizOpts).slice(0, 4);
     const qH = 148;
-    drawCinemaGlassCard(ctx, contentX, bodyTop, contentW, qH, {
-      accentColor: "#F59E0B",
-      accentSide: "right",
-      radius: 22,
+    drawDesignerCard(ctx, contentX, bodyTop, contentW, qH, activeTheme, {
+      accentColor: activeTheme.accent,
+      accentSide: "top",
+      radius: 26,
     });
-    drawAutoFitArabicText(ctx, q, contentX + 32, bodyTop + 16, contentW - 68, qH - 32, {
+    drawAutoFitArabicText(ctx, `❓  ${q}`, contentX + 36, bodyTop + 18, contentW - 72, qH - 36, {
       fontFamily,
-      maxSize: 30,
+      maxSize: 32,
       minSize: 20,
       maxLines: 3,
-      color: "#FFFFFF",
-      align: "right",
+      color: activeTheme.ink,
+      align: "center",
       weight: "900",
     });
 
     const letters = ["أ", "ب", "ج", "د"];
-    const optTop = bodyTop + qH + 22;
-    const optH = Math.min(92, (availH - qH - 22 - 14 * Math.max(0, opts.length - 1)) / Math.max(1, opts.length));
+    const optColors = ["#F59E0B", "#0284C7", "#059669", "#7C3AED"];
+    const optTop = bodyTop + qH + 26;
+    const gapX = 24;
+    const gapY = 20;
+    const cardW = (contentW - gapX) / 2;
+    const cardH = Math.min(165, (availH - qH - 26 - gapY) / 2);
+
     opts.forEach((o, i) => {
-      const oy = optTop + i * (optH + 14);
-      drawCinemaGlassCard(ctx, contentX, oy, contentW, optH, {
-        accentColor: "#38BDF8",
-        accentSide: "none",
-        radius: 18,
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const ox = contentX + (col === 0 ? cardW + gapX : 0);
+      const oy = optTop + row * (cardH + gapY);
+      const oc = optColors[i % optColors.length];
+
+      drawDesignerCard(ctx, ox, oy, cardW, cardH, activeTheme, {
+        accentColor: oc,
+        accentSide: "right",
+        radius: 22,
       });
-      drawRoundRect(ctx, contentX + contentW - 64, oy + (optH - 44) / 2, 44, 44, 12);
-      ctx.fillStyle = "rgba(245, 158, 11, 0.22)";
+
+      drawRoundRect(ctx, ox + cardW - 76, oy + (cardH - 54) / 2, 54, 54, 16);
+      ctx.fillStyle = oc;
       ctx.fill();
-      drawAutoFitArabicText(ctx, letters[i] || String(i + 1), contentX + contentW - 64, oy + (optH - 44) / 2, 44, 44, {
+      drawAutoFitArabicText(ctx, letters[i] || String(i + 1), ox + cardW - 76, oy + (cardH - 54) / 2, 54, 54, {
         fontFamily,
-        maxSize: 24,
-        minSize: 16,
+        maxSize: 28,
+        minSize: 18,
         maxLines: 1,
-        color: "#FDE68A",
+        color: "#FFFFFF",
         align: "center",
         weight: "900",
       });
-      drawAutoFitArabicText(ctx, o, contentX + 24, oy + 8, contentW - 106, optH - 16, {
+      drawAutoFitArabicText(ctx, o, ox + 26, oy + 12, cardW - 120, cardH - 24, {
         fontFamily,
-        maxSize: 25,
-        minSize: 16,
-        maxLines: 2,
-        color: "#F8FAFC",
+        maxSize: 26,
+        minSize: 17,
+        maxLines: 3,
+        color: activeTheme.ink,
         align: "right",
-        weight: "700",
+        weight: "800",
       });
     });
+
+  // =========================================================================
+  // LAYOUT 6: BILINGUAL (Centered Modern Split Cards)
+  // =========================================================================
   } else if (slide.layout === "bilingual") {
     const arTitle = String(c.arTitle || titleStr);
     const enTitle = String(c.enTitle || "English Concept");
@@ -695,59 +1047,62 @@ export async function renderStorybookSlideHD(params: {
     const cardH = Math.min(availH, arText.length < 90 && enText.length < 90 ? 370 : availH);
     const cardY = bodyTop + Math.max(0, (availH - cardH) / 2);
 
-    drawCinemaGlassCard(ctx, contentX + colW + gap, cardY, colW, cardH, {
-      accentColor: "#F59E0B",
+    drawDesignerCard(ctx, contentX + colW + gap, cardY, colW, cardH, activeTheme, {
+      accentColor: activeTheme.accent,
       accentSide: "top",
-      radius: 24,
+      radius: 26,
     });
     drawAutoFitArabicText(ctx, arTitle, contentX + colW + gap + 32, cardY + 34, colW - 64, 72, {
       fontFamily,
       maxSize: 34,
       minSize: 22,
       maxLines: 2,
-      color: "#FDE68A",
+      color: activeTheme.accent,
       align: "right",
       weight: "900",
     });
-    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fillStyle = activeTheme.isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.1)";
     ctx.fillRect(contentX + colW + gap + 32, cardY + 116, colW - 64, 1.5);
     drawAutoFitArabicText(ctx, arText, contentX + colW + gap + 32, cardY + 132, colW - 64, cardH - 160, {
       fontFamily,
       maxSize: 32,
       minSize: 18,
       maxLines: 5,
-      color: "#FFFFFF",
+      color: activeTheme.ink,
       align: "right",
       weight: "800",
     });
 
-    drawCinemaGlassCard(ctx, contentX, cardY, colW, cardH, {
-      accentColor: "#38BDF8",
+    drawDesignerCard(ctx, contentX, cardY, colW, cardH, activeTheme, {
+      accentColor: activeTheme.accent2,
       accentSide: "top",
-      radius: 24,
+      radius: 26,
     });
     drawAutoFitArabicText(ctx, enTitle, contentX + 32, cardY + 34, colW - 64, 72, {
       fontFamily,
       maxSize: 32,
       minSize: 20,
       maxLines: 2,
-      color: "#7DD3FC",
+      color: activeTheme.accent2,
       align: "left",
       weight: "900",
     });
-    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fillStyle = activeTheme.isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.1)";
     ctx.fillRect(contentX + 32, cardY + 116, colW - 64, 1.5);
     drawAutoFitArabicText(ctx, enText, contentX + 32, cardY + 132, colW - 64, cardH - 160, {
       fontFamily,
       maxSize: 30,
       minSize: 18,
       maxLines: 5,
-      color: "#F1F5F9",
+      color: activeTheme.ink,
       align: "left",
       weight: "700",
     });
+
+  // =========================================================================
+  // LAYOUT 7: REAL GRADIENT BAR CHART
+  // =========================================================================
   } else if (slide.layout === "chart") {
-    // REAL APPLE KEYNOTE BAR CHART RENDERER
     const rawData = Array.isArray(c.chartData)
       ? (c.chartData as Array<{ label?: string; value?: number }>)
       : [];
@@ -764,10 +1119,10 @@ export async function renderStorybookSlideHD(params: {
         ];
     const maxVal = Math.max(1, ...data.map((d) => Math.abs(d.value)));
 
-    drawCinemaGlassCard(ctx, contentX, bodyTop, contentW, availH, {
-      accentColor: "#F59E0B",
+    drawDesignerCard(ctx, contentX, bodyTop, contentW, availH, activeTheme, {
+      accentColor: activeTheme.accent,
       accentSide: "top",
-      radius: 24,
+      radius: 26,
     });
 
     const padInner = 40;
@@ -776,139 +1131,172 @@ export async function renderStorybookSlideHD(params: {
     const labelW = 280;
     const valW = 130;
     const trackW = contentW - padInner * 2 - labelW - valW - 36;
-    const barColors = [
-      ["#F59E0B", "#FDE047"],
-      ["#0284C7", "#38BDF8"],
-      ["#059669", "#34D399"],
-      ["#7C3AED", "#A78BFA"],
-      ["#EA580C", "#FB923C"],
-      ["#DB2777", "#F472B6"],
-    ];
 
     data.forEach((d, i) => {
       const ry = bodyTop + padInner + i * (rowH + rowGap);
       const trackX = contentX + padInner + valW + 16;
       const barH = Math.min(40, rowH - 18);
       const barY = ry + (rowH - barH) / 2;
+      const col = activeTheme.accents[i % activeTheme.accents.length];
 
-      // Category label on right
       drawAutoFitArabicText(ctx, d.label, contentX + contentW - padInner - labelW, ry, labelW, rowH, {
         fontFamily,
         maxSize: 25,
         minSize: 16,
         maxLines: 1,
-        color: "#F8FAFC",
+        color: activeTheme.ink,
         align: "right",
         weight: "800",
       });
 
-      // Track background
       drawRoundRect(ctx, trackX, barY, trackW, barH, barH / 2);
-      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.fillStyle = activeTheme.isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.09)";
       ctx.fill();
 
-      // Animated-style gradient bar growing right-to-left
       const ratio = Math.max(0.06, Math.abs(d.value) / maxVal);
       const bw = Math.max(barH, trackW * ratio);
-      const [c1, c2] = barColors[i % barColors.length];
-      const bGrad = ctx.createLinearGradient(trackX + trackW, barY, trackX + trackW - bw, barY);
-      bGrad.addColorStop(0, c2);
-      bGrad.addColorStop(1, c1);
       drawRoundRect(ctx, trackX + trackW - bw, barY, bw, barH, barH / 2);
-      ctx.fillStyle = bGrad;
+      ctx.fillStyle = col;
       ctx.fill();
 
-      // Numeric value pill on left
       drawAutoFitArabicText(ctx, String(d.value), contentX + padInner, ry, valW, rowH, {
         fontFamily,
         maxSize: 26,
         minSize: 17,
         maxLines: 1,
-        color: c2,
+        color: col,
         align: "center",
         weight: "900",
       });
     });
+
+  // =========================================================================
+  // LAYOUT 8: TRUE CONNECTED BEZIER MINDMAP (Hub + Glowing Curved Branches!)
+  // =========================================================================
   } else if (slide.layout === "mindmap") {
     const center = String(c.center || titleStr);
     const branches = extractStringArray(c.branches).slice(0, 6);
-    const centerH = 92;
-    const centerW = Math.min(560, contentW * 0.52);
-    drawCinemaGlassCard(ctx, W / 2 - centerW / 2, bodyTop, centerW, centerH, {
-      accentColor: "#F59E0B",
-      fill: "rgba(245, 158, 11, 0.22)",
-      accentSide: "none",
-      radius: 46,
+    const hubW = Math.min(540, contentW * 0.48);
+    const hubH = 96;
+    const hubX = W / 2 - hubW / 2;
+    const hubY = bodyTop + 6;
+
+    const gapX = 64;
+    const gapY = 22;
+    const cardW = (contentW - gapX) / 2;
+    const rowsCount = Math.max(1, Math.ceil(branches.length / 2));
+    const cardH = Math.min(130, (availH - hubH - 64 - gapY * (rowsCount - 1)) / rowsCount);
+
+    // Draw glowing Bezier branches FIRST (behind cards)
+    branches.forEach((_, i) => {
+      const colIdx = i % 2;
+      const rowIdx = Math.floor(i / 2);
+      const bx = contentX + (colIdx === 0 ? cardW + gapX : 0);
+      const by = bodyTop + hubH + 54 + rowIdx * (cardH + gapY);
+      const targetX = colIdx === 0 ? bx : bx + cardW;
+      const targetY = by + cardH / 2;
+      const col = activeTheme.accents[i % activeTheme.accents.length];
+
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(W / 2, hubY + hubH);
+      ctx.bezierCurveTo(W / 2, targetY, targetX, hubY + hubH + 20, targetX, targetY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(targetX, targetY, 7, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.restore();
     });
-    drawAutoFitArabicText(ctx, center, W / 2 - centerW / 2 + 24, bodyTop + 10, centerW - 48, centerH - 20, {
+
+    // Central Glowing Hub Pill
+    ctx.save();
+    ctx.shadowColor = `${activeTheme.accent}66`;
+    ctx.shadowBlur = 26;
+    drawRoundRect(ctx, hubX, hubY, hubW, hubH, 48);
+    const hubGrad = ctx.createLinearGradient(hubX, hubY, hubX + hubW, hubY + hubH);
+    hubGrad.addColorStop(0, activeTheme.accent);
+    hubGrad.addColorStop(1, activeTheme.accent2);
+    ctx.fillStyle = hubGrad;
+    ctx.fill();
+    ctx.restore();
+
+    drawAutoFitArabicText(ctx, center, hubX + 28, hubY + 10, hubW - 56, hubH - 20, {
       fontFamily,
       maxSize: 32,
       minSize: 20,
       maxLines: 2,
-      color: "#FEF08A",
+      color: "#FFFFFF",
       align: "center",
       weight: "900",
     });
 
-    const cols = 2;
-    const gapX = 28;
-    const gapY = 20;
-    const cardW = (contentW - gapX) / cols;
-    const rowsCount = Math.max(1, Math.ceil(branches.length / 2));
-    const cardH = Math.min(130, (availH - centerH - 36 - gapY * (rowsCount - 1)) / rowsCount);
     branches.forEach((br, i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const bx = contentX + (col === 0 ? cardW + gapX : 0);
-      const by = bodyTop + centerH + 34 + row * (cardH + gapY);
-      drawCinemaGlassCard(ctx, bx, by, cardW, cardH, {
-        accentColor: i % 2 === 0 ? "#F59E0B" : "#38BDF8",
+      const colIdx = i % 2;
+      const rowIdx = Math.floor(i / 2);
+      const bx = contentX + (colIdx === 0 ? cardW + gapX : 0);
+      const by = bodyTop + hubH + 54 + rowIdx * (cardH + gapY);
+      const col = activeTheme.accents[i % activeTheme.accents.length];
+
+      drawDesignerCard(ctx, bx, by, cardW, cardH, activeTheme, {
+        accentColor: col,
         accentSide: "right",
-        radius: 18,
+        radius: 20,
       });
       drawAutoFitArabicText(ctx, br, bx + 26, by + 12, cardW - 56, cardH - 24, {
         fontFamily,
         maxSize: 26,
         minSize: 17,
         maxLines: 3,
-        color: "#F8FAFC",
+        color: activeTheme.ink,
         align: "right",
         weight: "800",
       });
     });
+
+  // =========================================================================
+  // LAYOUT 9: KPI STATS CARDS
+  // =========================================================================
   } else if (slide.layout === "stats") {
     const statsRaw = Array.isArray(c.stats) ? (c.stats as Record<string, unknown>[]) : [];
     const items = statsRaw.length ? statsRaw.slice(0, 4) : [{ value: "100%", label: titleStr }];
-    const gap = 24;
+    const gap = 26;
     const cardW = (contentW - gap * (items.length - 1)) / items.length;
     items.forEach((st, i) => {
       const sx = contentX + (items.length - 1 - i) * (cardW + gap);
-      drawCinemaGlassCard(ctx, sx, bodyTop + 40, cardW, availH - 80, {
-        accentColor: i % 2 === 0 ? "#F59E0B" : "#38BDF8",
+      const col = activeTheme.accents[i % activeTheme.accents.length];
+      drawDesignerCard(ctx, sx, bodyTop + 34, cardW, availH - 68, activeTheme, {
+        accentColor: col,
         accentSide: "top",
-        radius: 24,
+        radius: 26,
       });
-      drawAutoFitArabicText(ctx, String(st.value || "—"), sx + 20, bodyTop + 100, cardW - 40, 120, {
+      drawAutoFitArabicText(ctx, String(st.value || "—"), sx + 20, bodyTop + 96, cardW - 40, 128, {
         fontFamily,
-        maxSize: 64,
+        maxSize: 66,
         minSize: 32,
         maxLines: 1,
-        color: "#FDE68A",
+        color: col,
         align: "center",
         weight: "900",
       });
-      drawAutoFitArabicText(ctx, String(st.label || ""), sx + 20, bodyTop + 240, cardW - 40, 120, {
+      drawAutoFitArabicText(ctx, String(st.label || ""), sx + 24, bodyTop + 236, cardW - 48, 130, {
         fontFamily,
         maxSize: 26,
         minSize: 16,
         maxLines: 3,
-        color: "#E2E8F0",
+        color: activeTheme.ink,
         align: "center",
         weight: "700",
       });
     });
+
+  // =========================================================================
+  // LAYOUT 10: BULLETS — Smart Bento Grid (4 pts) / Vertical Pillars (3 pts) / Split Stack
+  // =========================================================================
   } else {
-    // DEFAULT: BULLETS / TIMELINE — Clean Editorial Frosted Glass Stack on Right
     let bullets = extractStringArray(c.bullets || c.items || c.points || c.steps).slice(0, 5);
     if (bullets.length <= 1 && slide.speaker_notes && slide.speaker_notes.trim().length > 24) {
       const extra = slide.speaker_notes
@@ -918,45 +1306,152 @@ export async function renderStorybookSlideHD(params: {
       bullets = [...bullets, ...extra].slice(0, 4);
     }
     const list = bullets.length ? bullets : [subStr || titleStr];
-    const rowGap = 16;
-    const maxCardH = list.length <= 2 ? 156 : 118;
-    const rowH = Math.min(maxCardH, (availH - rowGap * (list.length - 1)) / list.length);
-    const totalStackH = list.length * rowH + (list.length - 1) * rowGap;
-    const startStackY = bodyTop + Math.max(0, (availH - totalStackH) / 2);
 
-    list.forEach((b, i) => {
-      const by = startStackY + i * (rowH + rowGap);
-      drawCinemaGlassCard(ctx, contentX, by, contentW, rowH, {
-        accentColor: i % 2 === 0 ? "#F59E0B" : "#38BDF8",
-        accentSide: "right",
-        radius: 18,
-      });
+    if (!useSplitStage && list.length === 3) {
+      // 3 TALL VERTICAL INFOGRAPHIC PILLARS WITH FLOATING TOP MEDALLIONS!
+      const gap = 28;
+      const colW = (contentW - gap * 2) / 3;
+      const cardY = bodyTop + 34;
+      const cardH = Math.min(440, availH - 46);
 
-      // Minimalist modern index tag (01, 02...)
-      const numStr = String(i + 1).padStart(2, "0");
-      drawRoundRect(ctx, contentX + contentW - 74, by + (rowH - 44) / 2, 48, 44, 12);
-      ctx.fillStyle = i % 2 === 0 ? "rgba(245, 158, 11, 0.22)" : "rgba(56, 189, 248, 0.22)";
-      ctx.fill();
-      drawAutoFitArabicText(ctx, numStr, contentX + contentW - 74, by + (rowH - 44) / 2, 48, 44, {
-        fontFamily,
-        maxSize: 22,
-        minSize: 15,
-        maxLines: 1,
-        color: i % 2 === 0 ? "#FDE68A" : "#7DD3FC",
-        align: "center",
-        weight: "900",
-      });
+      list.forEach((b, i) => {
+        const col = activeTheme.accents[i % activeTheme.accents.length];
+        const px = contentX + (2 - i) * (colW + gap);
+        drawDesignerCard(ctx, px, cardY, colW, cardH, activeTheme, {
+          accentColor: col,
+          accentSide: "top",
+          radius: 26,
+        });
 
-      drawAutoFitArabicText(ctx, b, contentX + 26, by + 10, contentW - 118, rowH - 20, {
-        fontFamily,
-        maxSize: 27,
-        minSize: 17,
-        maxLines: 3,
-        color: "#F8FAFC",
-        align: "right",
-        weight: "700",
+        // Floating glowing circle badge straddling top edge
+        ctx.save();
+        ctx.shadowColor = `${col}66`;
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.arc(px + colW / 2, cardY, 34, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = activeTheme.isLight ? "#FFFFFF" : activeTheme.bg1;
+        ctx.stroke();
+        ctx.restore();
+
+        drawAutoFitArabicText(ctx, String(i + 1).padStart(2, "0"), px + colW / 2 - 26, cardY - 22, 52, 44, {
+          fontFamily,
+          maxSize: 24,
+          minSize: 16,
+          maxLines: 1,
+          color: "#FFFFFF",
+          align: "center",
+          weight: "900",
+        });
+
+        drawAutoFitArabicText(ctx, b, px + 28, cardY + 56, colW - 56, cardH - 84, {
+          fontFamily,
+          maxSize: 28,
+          minSize: 18,
+          maxLines: 6,
+          color: activeTheme.ink,
+          align: "center",
+          weight: "800",
+        });
       });
-    });
+    } else if (!useSplitStage && list.length === 4) {
+      // 2x2 LUXURY BENTO GRID WITH GIANT WATERMARK NUMBERS!
+      const gapX = 26;
+      const gapY = 24;
+      const cardW = (contentW - gapX) / 2;
+      const cardH = Math.min(240, (availH - gapY) / 2);
+      const startY = bodyTop + Math.max(0, (availH - (cardH * 2 + gapY)) / 2);
+
+      list.forEach((b, i) => {
+        const colIdx = i % 2;
+        const rowIdx = Math.floor(i / 2);
+        const bx = contentX + (colIdx === 0 ? cardW + gapX : 0);
+        const by = startY + rowIdx * (cardH + gapY);
+        const col = activeTheme.accents[i % activeTheme.accents.length];
+
+        drawDesignerCard(ctx, bx, by, cardW, cardH, activeTheme, {
+          accentColor: col,
+          accentSide: "right",
+          radius: 24,
+        });
+
+        // Subtle giant watermark number on left side of bento card
+        ctx.save();
+        ctx.font = `900 96px ${fontFamily}`;
+        ctx.fillStyle = `${col}1c`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(String(i + 1).padStart(2, "0"), bx + 24, by + cardH - 10);
+        ctx.restore();
+
+        // Crisp pill badge on top-right
+        drawRoundRect(ctx, bx + cardW - 74, by + 22, 48, 36, 12);
+        ctx.fillStyle = col;
+        ctx.fill();
+        drawAutoFitArabicText(ctx, String(i + 1).padStart(2, "0"), bx + cardW - 74, by + 22, 48, 36, {
+          fontFamily,
+          maxSize: 19,
+          minSize: 14,
+          maxLines: 1,
+          color: "#FFFFFF",
+          align: "center",
+          weight: "900",
+        });
+
+        drawAutoFitArabicText(ctx, b, bx + 30, by + 68, cardW - 60, cardH - 86, {
+          fontFamily,
+          maxSize: 27,
+          minSize: 17,
+          maxLines: 4,
+          color: activeTheme.ink,
+          align: "right",
+          weight: "800",
+        });
+      });
+    } else {
+      // SPLIT-STAGE CINEMA STACK (or 1-2 / 5 bullets)
+      const rowGap = 16;
+      const maxCardH = list.length <= 2 ? 158 : 118;
+      const rowH = Math.min(maxCardH, (availH - rowGap * (list.length - 1)) / list.length);
+      const totalStackH = list.length * rowH + (list.length - 1) * rowGap;
+      const startStackY = bodyTop + Math.max(0, (availH - totalStackH) / 2);
+
+      list.forEach((b, i) => {
+        const by = startStackY + i * (rowH + rowGap);
+        const col = activeTheme.accents[i % activeTheme.accents.length];
+        drawDesignerCard(ctx, contentX, by, contentW, rowH, activeTheme, {
+          accentColor: col,
+          accentSide: "right",
+          radius: 20,
+        });
+
+        const numStr = String(i + 1).padStart(2, "0");
+        drawRoundRect(ctx, contentX + contentW - 76, by + (rowH - 46) / 2, 48, 46, 14);
+        ctx.fillStyle = col;
+        ctx.fill();
+        drawAutoFitArabicText(ctx, numStr, contentX + contentW - 76, by + (rowH - 46) / 2, 48, 46, {
+          fontFamily,
+          maxSize: 22,
+          minSize: 15,
+          maxLines: 1,
+          color: "#FFFFFF",
+          align: "center",
+          weight: "900",
+        });
+
+        drawAutoFitArabicText(ctx, b, contentX + 26, by + 10, contentW - 122, rowH - 20, {
+          fontFamily,
+          maxSize: 27,
+          minSize: 17,
+          maxLines: 3,
+          color: activeTheme.ink,
+          align: "right",
+          weight: "800",
+        });
+      });
+    }
   }
 
   // =========================================================================
@@ -964,23 +1459,27 @@ export async function renderStorybookSlideHD(params: {
   // =========================================================================
   ctx.save();
   const prog = Math.max(0.04, Math.min(1, (idx + 1) / Math.max(1, totalSlides)));
-  ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
-  ctx.fillRect(0, H - 5, W, 5);
+  ctx.fillStyle = activeTheme.isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.1)";
+  ctx.fillRect(0, H - 6, W, 6);
   const pGrad = ctx.createLinearGradient(W, 0, 0, 0);
-  pGrad.addColorStop(0, "#F59E0B");
-  pGrad.addColorStop(1, "#38BDF8");
+  pGrad.addColorStop(0, activeTheme.accent);
+  pGrad.addColorStop(1, activeTheme.accent2);
   ctx.fillStyle = pGrad;
-  ctx.fillRect(W - W * prog, H - 5, W * prog, 5);
+  ctx.fillRect(W - W * prog, H - 6, W * prog, 6);
 
-  ctx.font = `700 18px ${fontFamily}`;
+  ctx.font = `800 18px ${fontFamily}`;
   ctx.direction = "rtl";
-  ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+  ctx.fillStyle = activeTheme.subInk;
   ctx.textAlign = "right";
-  ctx.fillText(brandName || "أستاذ موشن PRO", W - 70, H - 28);
+  ctx.fillText(brandName || "أستاذ موشن PRO", W - 74, H - 28);
 
   ctx.textAlign = "left";
-  ctx.fillStyle = "rgba(245, 158, 11, 0.9)";
-  ctx.fillText(`${String(idx + 1).padStart(2, "0")} / ${String(Math.max(1, totalSlides)).padStart(2, "0")}`, 70, H - 28);
+  ctx.fillStyle = activeTheme.accent;
+  ctx.fillText(
+    `${String(idx + 1).padStart(2, "0")} / ${String(Math.max(1, totalSlides)).padStart(2, "0")}`,
+    74,
+    H - 28
+  );
   ctx.restore();
 
   return canvas.toDataURL("image/jpeg", 0.92);

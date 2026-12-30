@@ -236,6 +236,7 @@ export async function exportLessonToPPTX(params: {
   fontId?: string;
   paletteId?: string;
   renderMode?: "storybook_hd" | "editable";
+  themeId?: string;
 }): Promise<void> {
   const {
     lessonTitle,
@@ -247,6 +248,7 @@ export async function exportLessonToPPTX(params: {
     fontId,
     paletteId,
     renderMode = "storybook_hd",
+    themeId = "royal",
   } = params;
   const PptxGenJS = (await import("pptxgenjs")).default;
   const pptx = new PptxGenJS();
@@ -284,6 +286,7 @@ export async function exportLessonToPPTX(params: {
         grade,
         brandName,
         fontFamily: `${fontOpt.canvasFont}, Cairo, Tajawal, sans-serif`,
+        themeId,
         fallbackSceneBgUrl,
       });
       if (hdImg) {

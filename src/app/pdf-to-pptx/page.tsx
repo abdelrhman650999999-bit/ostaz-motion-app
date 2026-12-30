@@ -131,6 +131,51 @@ const DECK_THEMES = [
     previewAccent: "bg-teal-600",
     previewText: "text-teal-900",
   },
+  {
+    id: "cyber",
+    label: "فضاء نيون شبابي",
+    desc: "بنفسجي + سماوي نيون",
+    surface: "cinema",
+    paletteId: "neon",
+    bgHex: "#0b0820",
+    cardHex: "#1b1145",
+    inkHex: "#f8fafc",
+    subHex: "#c4b5fd",
+    accentHex: "#22d3ee",
+    previewBg: "from-[#0b0820] to-[#3b0764]",
+    previewAccent: "bg-cyan-400",
+    previewText: "text-cyan-300",
+  },
+  {
+    id: "sunset",
+    label: "إنفوجرافيك شبابي",
+    desc: "كريمي فاتح + برتقالي وتركواز",
+    surface: "whiteboard",
+    paletteId: "sunset",
+    bgHex: "#fffbf5",
+    cardHex: "#ffffff",
+    inkHex: "#1e1b4b",
+    subHex: "#57534e",
+    accentHex: "#ea580c",
+    previewBg: "from-amber-50 to-orange-100",
+    previewAccent: "bg-orange-500",
+    previewText: "text-orange-700",
+  },
+  {
+    id: "pharaonic",
+    label: "ملكي فرعوني",
+    desc: "لازورد عميق + ذهب رملي",
+    surface: "cinema",
+    paletteId: "royal",
+    bgHex: "#0a1733",
+    cardHex: "#162c56",
+    inkHex: "#fef9c3",
+    subHex: "#bae6fd",
+    accentHex: "#eab308",
+    previewBg: "from-[#0a1733] to-[#1e3a8a]",
+    previewAccent: "bg-yellow-400",
+    previewText: "text-yellow-300",
+  }
 ] as const;
 
 const DECK_MODES = [
@@ -318,6 +363,7 @@ export default function PdfToPptxPage() {
       grade,
       brandName,
       fontFamily: `${activeFont.canvasFont}, Cairo, Tajawal, sans-serif`,
+      themeId: activeTheme.id,
       fallbackSceneBgUrl: slides.map((s) => (s.content && typeof s.content === "object" ? String((s.content as Record<string, unknown>).sceneBgUrl || "") : "")).filter((u) => u.startsWith("data:image"))[selectedIdx % Math.max(1, slides.filter((s) => s.content && typeof s.content === "object" && String((s.content as Record<string, unknown>).sceneBgUrl || "").startsWith("data:image")).length)] || "",
     })
       .then((url) => {
@@ -868,6 +914,7 @@ export default function PdfToPptxPage() {
         fontId,
         paletteId: activeTheme.paletteId,
         renderMode: pptxRenderMode,
+        themeId: activeTheme.id,
       });
       setOkMsg("تم تنزيل ملف الباوربوينت (.pptx) مع ملاحظات المذيع!");
     } catch (err: unknown) {
@@ -1221,7 +1268,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.9
+                  v8.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

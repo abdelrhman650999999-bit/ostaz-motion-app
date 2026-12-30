@@ -207,11 +207,13 @@ export async function POST(req: Request) {
       geminiError = gem.lastErr || "";
     }
 
+    const hasCfKeys = Boolean(cfAccountId && cfApiToken);
     return NextResponse.json(
       {
         code: "NO_IMAGE_QUOTA",
-        error:
-          "لتفعيل رسوم 3D Pixar مجاناً (55 صورة يومياً بدون فيزا)، أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في إعدادات Vercel مرة واحدة فقط.",
+        error: hasCfKeys
+          ? "انتهت حصة Cloudflare المجانية اليومية (حوالي 55-60 صورة 3D) — تتجدد تلقائياً الساعة 2:00 صباحاً بتوقيت مصر. عرضك جاهز الآن بتصاميم الإنفوجرافيك الفاخرة!"
+          : "لتفعيل رسوم 3D Pixar مجاناً (60 صورة يومياً بدون فيزا)، أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في إعدادات Vercel مرة واحدة فقط.",
         cfError,
         geminiError,
       },
