@@ -273,7 +273,7 @@ export async function exportLessonToPPTX(params: {
         subject,
         grade,
         brandName,
-        fontFamily: `${fontOpt.cssFamily}, Cairo, Tajawal, sans-serif`,
+        fontFamily: `${fontOpt.canvasFont}, Cairo, Tajawal, sans-serif`,
       });
       if (hdImg) {
         slide.addImage({
