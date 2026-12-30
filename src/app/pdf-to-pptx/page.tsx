@@ -267,7 +267,7 @@ export default function PdfToPptxPage() {
   const [subject, setSubject] = useState("دراسات اجتماعية");
   const [grade, setGrade] = useState("الثالث الإعدادي");
   const [pageRange, setPageRange] = useState("");
-  const [slideCount, setSlideCount] = useState(10);
+  const [slideCount, setSlideCount] = useState(0);
   const [dialect, setDialect] = useState<"msa" | "egyptian">("msa");
   const [deckMode, setDeckMode] = useState<"lesson" | "revision" | "exec" | "quiz">("lesson");
   const [density, setDensity] = useState<"visual" | "balanced" | "detailed">("balanced");
@@ -910,7 +910,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v5.2
+                  v5.3
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1135,12 +1135,12 @@ export default function PdfToPptxPage() {
               onChange={(e) => setSlideCount(Number(e.target.value))}
               className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
             >
-              <option value={6}>6 شرائح (سريع)</option>
-              <option value={8}>8 شرائح (مثالي)</option>
-              <option value={10}>10 شرائح (شامل)</option>
-              <option value={12}>12 شريحة (موسّع)</option>
-              <option value={14}>14 شريحة (احترافي)</option>
-              <option value={16}>16 شريحة (درس كامل)</option>
+              <option value={0}>✨ تلقائي حسب حجم الملف (مفتوح)</option>
+              <option value={8}>8 شرائح (سريع)</option>
+              <option value={12}>12 شريحة (متوسط)</option>
+              <option value={18}>18 شريحة (موسّع)</option>
+              <option value={25}>25 شريحة (درس طويل)</option>
+              <option value={35}>35 شريحة (وحدة كاملة)</option>
             </select>
 
             <select

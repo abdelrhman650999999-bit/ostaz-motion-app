@@ -2,10 +2,9 @@ import { CanvasSlide } from "@/components/WhiteboardCanvas";
 import { formatScientificText } from "@/lib/formulaFormatter";
 import { getFontOption, getPaletteOption } from "@/lib/studioThemes";
 import {
-  ICON_STROKES,
-  drawProgressiveStrokeIcon,
-  pickIconForLayout,
-} from "@/lib/strokeIcons";
+  pickLuxuryScene,
+  renderLuxuryScenePNG,
+} from "@/lib/luxuryArtEngine";
 
 interface PptxPalette {
   bg: string;
@@ -228,65 +227,6 @@ function renderLuxuryBackdropPNG(pal: PptxPalette, isCover: boolean): string {
   }
 }
 
-/**
- * Matches each slide's Arabic/English topic keywords to an expressive vector icon
- * from ICON_STROKES so every slide gets meaningful, varied visual artwork.
- */
-function pickSmartSlideIcon(
-  sl: CanvasSlide,
-  subject: string,
-  slideIdx: number
-): string {
-  const c = sl.content || {};
-  const customIcon = typeof c.icon === "string" ? c.icon : undefined;
-  if (customIcon && customIcon !== "auto" && ICON_STROKES[customIcon]) {
-    return customIcon;
-  }
-
-  const hay = `${sl.title || ""} ${sl.subtitle || ""} ${subject || ""}`.toLowerCase();
-
-  const rules: Array<[string[], string]> = [
-    [["هرم", "أهرام", "فرعون", "فراعنة", "تاريخ", "حضارة", "مصر القديمة"], "pyramid"],
-    [["خريطة", "قارة", "قارات", "عالم", "موقع", "جغرافي", "دراسات", "أرض", "مناخ"], "globe"],
-    [["جبل", "جبال", "هضبة", "هضاب", "تضاريس", "سطح", "بركان"], "mountain"],
-    [["نهر", "أنهار", "بحر", "محيط", "ماء", "مياه", "سهل", "سهول", "ساحل"], "wave"],
-    [["شمس", "حرارة", "طاقة", "ضوء", "فلك", "كوكب", "فضاء"], "sun"],
-    [["كيمياء", "تفاعل", "معمل", "محلول", "مادة", "مركب", "حمض"], "flask"],
-    [["ذرة", "فيزياء", "كهرباء", "مغناطيس", "نووي", "إلكترون", "علوم"], "atom"],
-    [["أحياء", "احياء", "خلية", "وراثة", "جين", "حمض نووي", "dna"], "dna"],
-    [["قلب", "دم", "دورة دموية", "صحة", "طب", "جسم"], "heart"],
-    [["نبات", "بيئة", "زراعة", "غابة", "شجرة", "بناء ضوئي"], "leaf"],
-    [["مثلث", "هندسة", "زاوية", "مساحة", "محيط", "رياضيات", "جبر"], "triangle"],
-    [["دماغ", "عقل", "تفكير", "ذكاء", "ذاكرة", "فهم"], "brain"],
-    [["كتاب", "قراءة", "نحو", "أدب", "لغة", "عربي", "قصة", "مراجعة"], "book"],
-    [["مسجد", "إسلام", "اسلام", "قرآن", "دين", "فقه", "سيرة"], "mosque"],
-    [["كمبيوتر", "حاسب", "برمجة", "تكنولوجيا", "إنترنت", "تطبيق"], "laptop"],
-    [["صاروخ", "انطلاق", "تقدم", "نجاح", "طموح", "إنجاز"], "rocket"],
-    [["مقارنة", "فرق", "مقابل", "بين", "تشابه", "اختلاف"], "scale"],
-    [["زمن", "تطور", "مراحل", "عصر", "قرن", "تسلسل", "سنة", "عام"], "clock"],
-    [["قاعدة", "قانون", "نظرية", "مهم", "خلاصة", "انتبه", "ذهبي"], "star"],
-    [["رسم", "إحصاء", "نسبة", "أرقام", "مؤشر", "نمو", "تعداد"], "chart"],
-    [["سؤال", "اختبار", "امتحان", "تدريب", "تقييم", "اختر"], "target"],
-    [["تاج", "ملك", "سلطان", "خليفة", "قيادة", "حكم", "دولة"], "crown"],
-    [["درع", "حرب", "معركة", "جيش", "دفاع", "حماية", "أمن"], "shield"],
-    [["سريع", "ملخص", "نقطة", "معلومة", "ملاحظة"], "zap"],
-  ];
-
-  for (const [keywords, iconKey] of rules) {
-    if (ICON_STROKES[iconKey] && keywords.some((kw) => hay.includes(kw))) {
-      return iconKey;
-    }
-  }
-
-  const fallbackPool = ["bulb", "compass", "book", "star", "rocket", "globe", "brain", "trophy"];
-  const picked = pickIconForLayout(sl.layout, subject);
-  if (picked === "bulb" && slideIdx > 0) {
-    const varied = fallbackPool[slideIdx % fallbackPool.length];
-    if (ICON_STROKES[varied]) return varied;
-  }
-  return picked;
-}
-
 function getLayoutBadgeLabel(layout: string, subject: string): string {
   switch (layout) {
     case "cover":
@@ -299,186 +239,16 @@ function getLayoutBadgeLabel(layout: string, subject: string): string {
       return "القاعدة الذهبية";
     case "quiz":
       return "اختبر فهمك";
+    case "compare":
+      return "مقارنة مرئية";
+    case "mindmap":
+      return "خريطة ذهنية";
+    case "stats":
+      return "أرقام ومؤشرات";
     case "endscreen":
       return "الخطوة التالية";
     default:
       return subject || "ملخص مرئي";
-  }
-}
-
-/**
- * Renders a vibrant, glowing 460x460 editorial illustration medallion PNG
- * using the matched hand-drawn vector icon, orbital rings, radial glow,
- * sparkles, and a styled bottom Arabic badge pill.
- */
-function renderSlideIllustrationPNG(
-  iconKey: string,
-  pal: PptxPalette,
-  primaryHex: string,
-  secondaryHex: string,
-  badgeLabel: string
-): string {
-  if (typeof document === "undefined") return "";
-  try {
-    const size = 460;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return "";
-
-    const cx = size / 2;
-    const cy = size / 2 - 14;
-
-    // Rounded glassmorphic art card container
-    const pad = 16;
-    const r = 38;
-    const cw = size - pad * 2;
-    const ch = size - pad * 2;
-
-    const drawRoundRect = (x: number, y: number, w: number, h: number, rad: number) => {
-      ctx.beginPath();
-      ctx.moveTo(x + rad, y);
-      ctx.lineTo(x + w - rad, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-      ctx.lineTo(x + w, y + h - rad);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-      ctx.lineTo(x + rad, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-      ctx.lineTo(x, y + rad);
-      ctx.quadraticCurveTo(x, y, x + rad, y);
-      ctx.closePath();
-    };
-
-    // Card fill with rich subtle gradient
-    drawRoundRect(pad, pad, cw, ch, r);
-    const cardGrad = ctx.createLinearGradient(pad, pad, pad + cw, pad + ch);
-    if (pal.isDark) {
-      cardGrad.addColorStop(0, hexToRgba(pal.cardAlt, 0.92));
-      cardGrad.addColorStop(1, hexToRgba(pal.cardBg, 0.96));
-    } else {
-      cardGrad.addColorStop(0, "#FFFFFF");
-      cardGrad.addColorStop(1, hexToRgba(primaryHex, 0.08));
-    }
-    ctx.fillStyle = cardGrad;
-    ctx.fill();
-
-    // Glowing gradient border
-    const borderGrad = ctx.createLinearGradient(pad, pad, pad + cw, pad + ch);
-    borderGrad.addColorStop(0, `#${primaryHex}`);
-    borderGrad.addColorStop(1, `#${secondaryHex}`);
-    ctx.strokeStyle = borderGrad;
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    // Soft radial aura halo behind icon
-    const halo = ctx.createRadialGradient(cx, cy, 18, cx, cy, 155);
-    halo.addColorStop(0, hexToRgba(primaryHex, pal.isDark ? 0.36 : 0.22));
-    halo.addColorStop(0.6, hexToRgba(secondaryHex, pal.isDark ? 0.14 : 0.09));
-    halo.addColorStop(1, hexToRgba(primaryHex, 0));
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 155, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Outer dashed orbital ring
-    ctx.save();
-    ctx.setLineDash([8, 10]);
-    ctx.strokeStyle = hexToRgba(primaryHex, pal.isDark ? 0.45 : 0.38);
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 132, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // Inner solid orbital ring
-    ctx.strokeStyle = hexToRgba(secondaryHex, pal.isDark ? 0.4 : 0.32);
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 106, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Orbital satellite dots
-    const satellites = [
-      { ang: -0.65, rad: 132, sz: 7, col: primaryHex },
-      { ang: 2.35, rad: 132, sz: 6, col: secondaryHex },
-      { ang: 0.75, rad: 106, sz: 5, col: primaryHex },
-      { ang: -2.4, rad: 106, sz: 4.5, col: secondaryHex },
-    ];
-    satellites.forEach((sat) => {
-      const sx = cx + Math.cos(sat.ang) * sat.rad;
-      const sy = cy + Math.sin(sat.ang) * sat.rad;
-      ctx.fillStyle = `#${sat.col}`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, sat.sz, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // Sparkle 4-point stars
-    const drawSparkle = (sx: number, sy: number, s: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - s);
-      ctx.quadraticCurveTo(sx, sy, sx + s, sy);
-      ctx.quadraticCurveTo(sx, sy, sx, sy + s);
-      ctx.quadraticCurveTo(sx, sy, sx - s, sy);
-      ctx.quadraticCurveTo(sx, sy, sx, sy - s);
-      ctx.fill();
-    };
-    drawSparkle(cx - 115, cy - 110, 12, `#${primaryHex}`);
-    drawSparkle(cx + 118, cy - 92, 9, `#${secondaryHex}`);
-    drawSparkle(cx + 112, cy + 95, 11, `#${primaryHex}`);
-
-    // Draw the vector illustration in 3 rich layered passes (glow -> main -> sheen)
-    const iconSize = 186;
-    const ix = cx - iconSize / 2;
-    const iy = cy - iconSize / 2;
-
-    // Pass 1: Soft neon glow
-    ctx.save();
-    ctx.shadowColor = `#${primaryHex}`;
-    ctx.shadowBlur = 24;
-    drawProgressiveStrokeIcon(ctx, iconKey, ix, iy, iconSize, 1, `#${primaryHex}`, 10);
-    ctx.restore();
-
-    // Pass 2: Main vibrant color stroke
-    drawProgressiveStrokeIcon(ctx, iconKey, ix, iy, iconSize, 1, `#${primaryHex}`, 7);
-
-    // Pass 3: Bright inner highlight sheen
-    drawProgressiveStrokeIcon(
-      ctx,
-      iconKey,
-      ix,
-      iy,
-      iconSize,
-      1,
-      pal.isDark ? "#FFFFFF" : `#${secondaryHex}`,
-      2.6
-    );
-
-    // Bottom decorative ribbon pill
-    if (badgeLabel) {
-      const pillW = 240;
-      const pillH = 44;
-      const px = cx - pillW / 2;
-      const py = size - pad - 60;
-      drawRoundRect(px, py, pillW, pillH, 22);
-      const pillGrad = ctx.createLinearGradient(px, py, px + pillW, py);
-      pillGrad.addColorStop(0, `#${primaryHex}`);
-      pillGrad.addColorStop(1, `#${secondaryHex}`);
-      ctx.fillStyle = pillGrad;
-      ctx.fill();
-
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "bold 20px 'Cairo', 'Tajawal', 'Arial', sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(badgeLabel.slice(0, 22), cx, py + pillH / 2 + 1);
-    }
-
-    return canvas.toDataURL("image/png");
-  } catch {
-    return "";
   }
 }
 
@@ -555,7 +325,20 @@ export async function exportLessonToPPTX(params: {
 
     const slideAccent = pal.jewels[idx % pal.jewels.length];
     const slideAccent2 = pal.jewels[(idx + 1) % pal.jewels.length];
-    const iconKey = pickSmartSlideIcon(sl, subject, idx);
+    const sceneId = pickLuxuryScene(
+      sl.title || lessonTitle,
+      sl.subtitle || "",
+      subject || "",
+      sl.layout || "bullets",
+      idx
+    );
+    const sceneColors = {
+      isDark: pal.isDark,
+      cardBg: pal.cardBg,
+      cardAlt: pal.cardAlt,
+      accent: slideAccent,
+      accent2: slideAccent2,
+    };
 
     // Top broadcast progress bar (on all non-cover slides)
     if (!isCover) {
@@ -627,12 +410,17 @@ export async function exportLessonToPPTX(params: {
       // === LUXURY ILLUSTRATED COVER SLIDE ===
       const heroArt =
         imgData ||
-        renderSlideIllustrationPNG(
-          iconKey,
-          pal,
-          pal.accent,
-          pal.accent2,
-          getLayoutBadgeLabel("cover", subject)
+        renderLuxuryScenePNG(
+          sceneId,
+          {
+            isDark: pal.isDark,
+            cardBg: pal.cardBg,
+            cardAlt: pal.cardAlt,
+            accent: pal.accent,
+            accent2: pal.accent2,
+          },
+          getLayoutBadgeLabel("cover", subject),
+          false
         );
 
       if (heroArt) {
@@ -815,14 +603,33 @@ export async function exportLessonToPPTX(params: {
 
       const generatedArt =
         !imgData && supportsVisualPanel
-          ? renderSlideIllustrationPNG(
-              iconKey,
-              pal,
-              slideAccent,
-              slideAccent2,
-              getLayoutBadgeLabel(sl.layout, subject)
+          ? renderLuxuryScenePNG(
+              sceneId,
+              sceneColors,
+              getLayoutBadgeLabel(sl.layout, subject),
+              false
             )
           : "";
+
+      // Compact full-color illustrated medallion in header for wide layouts (compare/stats/table/mindmap/chart/bilingual/endscreen)
+      if (!supportsVisualPanel && !imgData) {
+        const emblemPng = renderLuxuryScenePNG(
+          sceneId,
+          sceneColors,
+          "",
+          true
+        );
+        if (emblemPng) {
+          slide.addImage({
+            data: emblemPng,
+            x: 0.55,
+            y: 0.72,
+            w: 1.05,
+            h: 1.05,
+            sizing: { type: "contain", w: 1.05, h: 1.05 },
+          });
+        }
+      }
 
       const panelVisual = imgData || generatedArt;
       const bodyW = panelVisual ? 7.75 : 12.1;

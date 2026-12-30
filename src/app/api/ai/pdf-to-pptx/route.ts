@@ -63,6 +63,7 @@ async function callGeminiJSON(
             generationConfig: {
               temperature,
               responseMimeType: "application/json",
+              maxOutputTokens: 32768,
             },
           }),
         }
@@ -284,7 +285,7 @@ ${JSON.stringify(slide, null, 2)}
       extractedText = "",
       pageImages = [],
       fileName = "document.pdf",
-      slideCount = 10,
+      slideCount = 0,
       dialect = "msa",
       subject = "عام",
       grade = "",
@@ -321,7 +322,12 @@ ${JSON.stringify(slide, null, 2)}
       );
     }
 
-    const targetCount = Math.min(16, Math.max(5, Number(slideCount) || 10));
+    const rawCount = Number(slideCount);
+    const isAutoCount = !rawCount || rawCount <= 0;
+    const targetCount = isAutoCount ? 0 : Math.min(50, Math.max(4, rawCount));
+    const slideCountInstruction = isAutoCount
+      ? "لا تتقيد بعدد شرائح ثابت — حدّد عدد الشرائح تلقائياً حسب حجم وثراء محتوى الملف المرفق (مثلاً من 6 شرائح للملخص القصير، أو 15 إلى 35+ شريحة للدرس الطويل أو الكتاب) بحيث تغطي كل عنوان وفكرة ومعلومة مهمة بوضوح وراحة بصرية بدون حشو في الشريحة الواحدة وبدون اختصار مخل"
+      : `مكوّن من **${targetCount} شرائح بالضبط**`;
 
     const toneInstruction =
       dialect === "egyptian"
@@ -349,7 +355,7 @@ ${JSON.stringify(slide, null, 2)}
     };
 
     const prompt = `أنت مصمم عروض باوربوينت عالمي وخبير مناهج عربية (بمستوى Gamma و Beautiful.ai).
-اقرأ ملف الـ PDF المرفق ("${fileName}") وحوّله إلى عرض باوربوينت احترافي استثنائي ومبهر بصرياً مكوّن من **${targetCount} شرائح بالضبط**.
+اقرأ ملف الـ PDF المرفق ("${fileName}") وحوّله إلى عرض باوربوينت احترافي استثنائي ومبهر بصرياً (${slideCountInstruction}).
 ${pageRange?.trim() ? `**هام جداً — النطاق المطلوب فقط:** ركّز على الصفحات/القسم: "${pageRange.trim()}".` : ""}
 ${subject ? `المادة / المجال: "${subject}".` : ""}
 ${grade ? `المستوى / الصف: "${grade}".` : ""}
