@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 export const maxDuration = 60;
 
-// All 5 official Gemini Nano Banana native image models (Dec 2026)
+// Official Gemini Nano Banana native image models (Dec 2026)
 const GEMINI_IMAGE_MODELS = [
   "gemini-nano-banana-3",
   "gemini-3.1-flash-lite-image",
@@ -17,13 +17,90 @@ function buildCompactPixarPrompt(
   subject: string
 ): string {
   const core = (imagePrompt || "").trim() || `${title} ${subject || "lesson"}`;
-  const clipped = core.slice(0, 140);
+  const clipped = core.slice(0, 150);
   return (
     `Disney Pixar 3D animated movie still, sharp crisp focus, ${clipped}, ` +
     `expressive cute 3D characters and diorama in lower left foreground, ` +
     `bright sunny sky with clean open upper right space, vibrant saturated colors, ` +
     `4k octane render, zero text, no letters, no watermark`
   );
+}
+
+/**
+ * Tier 1: Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
+ * 100% Free Tier: 10,000 neurons/day (~55-58 HD 3D Pixar images/day, no credit card, zero watermark!)
+ */
+async function tryCloudflareFlux(
+  accountId: string,
+  apiToken: string,
+  prompt: string
+): Promise<{ dataUrl: string; engine: string; lastErr?: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId.trim()}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+      {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiToken.trim()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          prompt,
+          steps: 4,
+        }),
+      }
+    );
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      return {
+        dataUrl: "",
+        engine: "",
+        lastErr: `Cloudflare ${res.status}: ${errTxt.slice(0, 160)}`,
+      };
+    }
+
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {
+      const json = await res.json();
+      const b64 = json?.result?.image || json?.image || "";
+      if (typeof b64 === "string" && b64.length > 500) {
+        return {
+          dataUrl: `data:image/jpeg;base64,${b64}`,
+          engine: "cloudflare-flux-1-schnell",
+        };
+      }
+      return {
+        dataUrl: "",
+        engine: "",
+        lastErr: "Cloudflare returned empty image payload.",
+      };
+    }
+
+    // Binary JPEG/PNG fallback if Cloudflare returns raw image bytes
+    if (ct.startsWith("image/")) {
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength > 5000) {
+        const b64 = Buffer.from(arr).toString("base64");
+        return {
+          dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
+          engine: "cloudflare-flux-1-schnell",
+        };
+      }
+    }
+
+    return { dataUrl: "", engine: "", lastErr: "Unexpected Cloudflare response." };
+  } catch (e: unknown) {
+    return {
+      dataUrl: "",
+      engine: "",
+      lastErr: e instanceof Error ? e.message : String(e),
+    };
+  }
 }
 
 async function tryGeminiImageGen(
@@ -79,79 +156,6 @@ async function tryGeminiImageGen(
   return { dataUrl: "", engine: "", lastErr };
 }
 
-async function tryHuggingFaceFlux(
-  hfToken: string,
-  prompt: string
-): Promise<{ dataUrl: string; engine: string } | null> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35000);
-    const res = await fetch(
-      "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-      {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${hfToken}`,
-          "Content-Type": "application/json",
-          Accept: "image/jpeg",
-        },
-        body: JSON.stringify({
-          inputs: prompt,
-          parameters: { width: 1024, height: 576 },
-        }),
-      }
-    );
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const ct = res.headers.get("content-type") || "image/jpeg";
-    if (!ct.startsWith("image/")) return null;
-    const arr = await res.arrayBuffer();
-    if (arr.byteLength < 8000) return null;
-    const b64 = Buffer.from(arr).toString("base64");
-    return {
-      dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
-      engine: "hf-flux-schnell",
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function tryPollinationsWithKey(
-  pollKey: string,
-  prompt: string
-): Promise<{ dataUrl: string; engine: string } | null> {
-  try {
-    const seed = Math.floor(Math.random() * 999999);
-    const enc = encodeURIComponent(prompt);
-    const url = `https://gen.pollinations.ai/image/${enc}?width=1280&height=720&model=flux&nologo=true&seed=${seed}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 28000);
-    const res = await fetch(url, {
-      method: "GET",
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${pollKey}`,
-        Accept: "image/*",
-      },
-    });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const ct = res.headers.get("content-type") || "image/jpeg";
-    if (!ct.startsWith("image/")) return null;
-    const arr = await res.arrayBuffer();
-    if (arr.byteLength < 10000) return null;
-    const b64 = Buffer.from(arr).toString("base64");
-    return {
-      dataUrl: `data:${ct.split(";")[0]};base64,${b64}`,
-      engine: "pollinations-pro",
-    };
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -167,11 +171,24 @@ export async function POST(req: Request) {
     }
 
     const fullPrompt = buildCompactPixarPrompt(imagePrompt, title, subject);
+    const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+    const cfApiToken = process.env.CLOUDFLARE_API_TOKEN || "";
     const apiKey = process.env.GEMINI_API_KEY || "";
-    const hfToken = process.env.HF_TOKEN || "";
-    const pollKey = process.env.POLLINATIONS_API_KEY || "";
 
-    // Tier 1: Gemini Nano Banana native 16:9 HD image generation (all 5 models)
+    // Tier 1: Cloudflare Workers AI FLUX.1-schnell (Free 10,000 neurons/day = ~55 HD 3D scenes/day!)
+    let cfError = "";
+    if (cfAccountId && cfApiToken) {
+      const cf = await tryCloudflareFlux(cfAccountId, cfApiToken, fullPrompt);
+      if (cf.dataUrl) {
+        return NextResponse.json({
+          dataUrl: cf.dataUrl,
+          engine: cf.engine,
+        });
+      }
+      cfError = cf.lastErr || "";
+    }
+
+    // Tier 2: Gemini Nano Banana native 16:9 HD image generation (when billing enabled)
     let geminiError = "";
     if (apiKey) {
       const gem = await tryGeminiImageGen(apiKey, fullPrompt);
@@ -184,27 +201,12 @@ export async function POST(req: Request) {
       geminiError = gem.lastErr || "";
     }
 
-    // Tier 2: Hugging Face Free Inference API (FLUX.1-schnell) — ZERO watermarks, ZERO bee banner!
-    if (hfToken) {
-      const hf = await tryHuggingFaceFlux(hfToken, fullPrompt);
-      if (hf) {
-        return NextResponse.json(hf);
-      }
-    }
-
-    // Tier 3: Authenticated Pollinations API key ONLY (NEVER anonymous bee-banner endpoint!)
-    if (pollKey) {
-      const poll = await tryPollinationsWithKey(pollKey, fullPrompt);
-      if (poll) {
-        return NextResponse.json(poll);
-      }
-    }
-
     return NextResponse.json(
       {
         code: "NO_IMAGE_QUOTA",
         error:
-          "مفتاح Gemini الحالي مجاني للنصوص فقط ولا يشمل توليد صور 3D. أضف مفتاح HF_TOKEN المجاني (من Hugging Face) في إعدادات Vercel لتفعيل رسوم 3D Pixar لكل الشرائح بدون علامة مائية.",
+          "لتفعيل رسوم 3D Pixar مجاناً (55 صورة يومياً بدون فيزا)، أضف CLOUDFLARE_ACCOUNT_ID و CLOUDFLARE_API_TOKEN في إعدادات Vercel مرة واحدة فقط.",
+        cfError,
         geminiError,
       },
       { status: 402 }
