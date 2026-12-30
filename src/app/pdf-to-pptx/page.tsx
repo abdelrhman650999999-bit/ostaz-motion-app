@@ -1202,7 +1202,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v7.5
+                  v7.6
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

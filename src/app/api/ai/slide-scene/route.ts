@@ -55,7 +55,7 @@ async function tryCloudflareFlux(
         },
         body: JSON.stringify({
           prompt,
-          steps: 5,
+          steps: 6,
         }),
       }
     );

@@ -1087,35 +1087,105 @@ export default function WhiteboardCanvas({
 
       if (slide.layout === "bullets") {
         const bullets = Array.isArray(slide.content?.bullets) ? (slide.content.bullets as string[]) : [];
-        const rowH = aspect === "9:16" ? 190 : 145;
+        const rowH = aspect === "9:16" ? 190 : 144;
         bullets.slice(0, 4).forEach((b, i) => {
-          const segStart = 0.3 + i * 0.16;
-          const itemP = clamp01((p - segStart) / 0.16);
+          const segStart = 0.28 + i * 0.165;
+          const itemP = clamp01((p - segStart) / 0.165);
           if (itemP <= 0) return;
-          const y = bodyTop + i * (rowH + 24);
+          const springT = easeOutBack(clamp01(itemP * 1.45));
+          const slideOffX = (1 - springT) * 78;
+          const y = bodyTop + i * (rowH + 22);
+          const cardX = padX + slideOffX;
+          const isCurrent = p >= segStart && p < segStart + 0.18;
+
           ctx.save();
-          ctx.globalAlpha = easeOutCubic(itemP);
-          roundRect(ctx, padX, y, contentW, rowH, 24);
+          ctx.globalAlpha = easeOutCubic(clamp01(itemP * 1.6));
+
+          // 3D deep studio card shadow
+          ctx.shadowColor = isCurrent ? "rgba(245, 158, 11, 0.38)" : "rgba(2, 6, 23, 0.45)";
+          ctx.shadowBlur = isCurrent ? 26 : 16;
+          ctx.shadowOffsetY = 8;
+          roundRect(ctx, cardX, y, contentW, rowH, 24);
           ctx.fillStyle = pal.cardBg;
           ctx.fill();
-          ctx.strokeStyle = pal.cardBorder;
-          ctx.lineWidth = 3;
+          ctx.shadowColor = "transparent";
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+
+          // Subtle top glass sheen highlight
+          const sheen = ctx.createLinearGradient(cardX, y, cardX, y + rowH * 0.46);
+          sheen.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+          sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
+          roundRect(ctx, cardX + 4, y + 4, contentW - 8, rowH * 0.42, 20);
+          ctx.fillStyle = sheen;
+          ctx.fill();
+
+          // Moving golden cinema reflection sweep when this bullet is active
+          if (itemP > 0.08 && itemP < 0.92) {
+            ctx.save();
+            roundRect(ctx, cardX, y, contentW, rowH, 24);
+            ctx.clip();
+            const sweepX = cardX + contentW * (1.15 - itemP * 1.4);
+            const swGrad = ctx.createLinearGradient(sweepX - 90, y, sweepX + 90, y + rowH);
+            swGrad.addColorStop(0, "rgba(253, 224, 71, 0)");
+            swGrad.addColorStop(0.5, "rgba(253, 224, 71, 0.22)");
+            swGrad.addColorStop(1, "rgba(253, 224, 71, 0)");
+            ctx.fillStyle = swGrad;
+            ctx.fillRect(sweepX - 110, y, 220, rowH);
+            ctx.restore();
+          }
+
+          // Crisp border (glowing gold when currently spotlighted)
+          roundRect(ctx, cardX, y, contentW, rowH, 24);
+          ctx.strokeStyle = isCurrent ? "#fde047" : pal.cardBorder;
+          ctx.lineWidth = isCurrent ? 4 : 2.8;
           ctx.stroke();
 
-          ctx.fillStyle = i % 2 === 0 ? pal.accent : pal.accent2;
+          // 3D metallic numbered medallion on the right
+          const bx = cardX + contentW - 58;
+          const by = y + rowH / 2;
+          const badgeGrad = ctx.createRadialGradient(bx - 10, by - 12, 4, bx, by, 34);
+          if (i % 2 === 0) {
+            badgeGrad.addColorStop(0, "#fef08a");
+            badgeGrad.addColorStop(0.55, pal.accent);
+            badgeGrad.addColorStop(1, "#b45309");
+          } else {
+            badgeGrad.addColorStop(0, "#93c5fd");
+            badgeGrad.addColorStop(0.55, pal.accent2);
+            badgeGrad.addColorStop(1, "#1e3a8a");
+          }
           ctx.beginPath();
-          ctx.arc(W - padX - 58, y + rowH / 2, 32, 0, Math.PI * 2);
+          ctx.arc(bx, by, 32, 0, Math.PI * 2);
+          ctx.fillStyle = badgeGrad;
           ctx.fill();
+          ctx.strokeStyle = "rgba(255,255,255,0.65)";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
           ctx.fillStyle = "#ffffff";
           ctx.font = `900 32px ${fontFamily}`;
           ctx.textAlign = "center";
-          ctx.fillText(String(i + 1), W - padX - 58, y + rowH / 2 + 11);
+          ctx.fillText(String(i + 1), bx, by + 11);
           ctx.restore();
 
-          ctx.font = `700 40px ${fontFamily}`;
+          // Smart 2-line Arabic wrap so long bullets stay crisp and never squish
+          const cleanB = formatScientificText(b);
+          const maxTextW = contentW - 148;
+          ctx.font = `800 ${aspect === "9:16" ? 36 : 38}px ${fontFamily}`;
           ctx.fillStyle = pal.ink;
-          const res = drawRevealRTLText(ctx, formatScientificText(b), W - padX - 114, y + rowH / 2 + 13, contentW - 140, itemP, "right");
-          if (res.active) activeTip = res;
+          if (ctx.measureText(cleanB).width > maxTextW && cleanB.includes(" ")) {
+            const wordsB = cleanB.split(/\s+/);
+            const mid = Math.ceil(wordsB.length / 2);
+            const l1 = wordsB.slice(0, mid).join(" ");
+            const l2 = wordsB.slice(mid).join(" ");
+            const r1 = drawRevealRTLText(ctx, l1, cardX + contentW - 114, y + rowH * 0.39 + 8, maxTextW, itemP * 1.4, "right");
+            const r2 = drawRevealRTLText(ctx, l2, cardX + contentW - 114, y + rowH * 0.72 + 8, maxTextW, (itemP - 0.35) * 1.55, "right");
+            if (r2.active) activeTip = r2;
+            else if (r1.active) activeTip = r1;
+          } else {
+            const res = drawRevealRTLText(ctx, cleanB, cardX + contentW - 114, y + rowH / 2 + 13, maxTextW, itemP, "right");
+            if (res.active) activeTip = res;
+          }
         });
       } else if (slide.layout === "compare") {
         const leftTitle = formatScientificText(String(slide.content?.leftTitle || "الطرف الأول"));
@@ -1996,41 +2066,110 @@ export default function WhiteboardCanvas({
       ctx.restore();
     }
 
-    // Day 24: Burn-In Dynamic Arabic Subtitles from speaker_notes
+    // v118 Cinema Ultra: Word-by-Word Golden Karaoke Arabic Subtitles from speaker_notes
     if (showSubtitles && slide.speaker_notes && slide.speaker_notes.trim()) {
       const words = slide.speaker_notes.trim().split(/\s+/);
-      const chunkSize = aspect === "9:16" ? 7 : 10;
-      const chunks: string[] = [];
+      const chunkSize = aspect === "9:16" ? 6 : 9;
+      const chunks: string[][] = [];
       for (let i = 0; i < words.length; i += chunkSize) {
-        chunks.push(words.slice(i, i + chunkSize).join(" "));
+        chunks.push(words.slice(i, i + chunkSize));
       }
       if (chunks.length > 0) {
-        const chunkIdx = Math.min(
-          chunks.length - 1,
-          Math.floor(clamp01(p >= 0.99 ? 0 : p) * chunks.length)
+        const safeP = clamp01(p >= 0.99 ? 0.98 : p);
+        const exactChunkPos = safeP * chunks.length;
+        const chunkIdx = Math.min(chunks.length - 1, Math.floor(exactChunkPos));
+        const inChunkP = clamp01(exactChunkPos - chunkIdx);
+        const chunkWords = chunks[chunkIdx];
+        const activeWordIdx = Math.min(
+          chunkWords.length - 1,
+          Math.floor(inChunkP * chunkWords.length)
         );
-        const caption = chunks[chunkIdx];
+
         ctx.save();
-        ctx.font = `800 ${aspect === "9:16" ? 36 : 34}px ${fontFamily}`;
+        const subFontSize = aspect === "9:16" ? 35 : 33;
+        ctx.font = `800 ${subFontSize}px ${fontFamily}`;
         ctx.direction = "rtl";
-        ctx.textAlign = "center";
-        const maxCapW = W - padX * 2;
-        const capW = Math.min(maxCapW, ctx.measureText(caption).width + 68);
-        const capH = 74;
+
+        const spaceW = ctx.measureText(" ").width;
+        const wordWidths = chunkWords.map((w) => ctx.measureText(w).width);
+        const totalLineW =
+          wordWidths.reduce((acc, w) => acc + w, 0) +
+          Math.max(0, chunkWords.length - 1) * spaceW;
+
+        const maxCapW = W - (activeSceneBg ? padX * 2 + 150 : padX * 2);
+        const capW = Math.min(maxCapW, totalLineW + 76);
+        const capH = 78;
         const capX = W / 2 - capW / 2;
         const capY = H - (aspect === "9:16" ? 170 : 146);
 
-        ctx.fillStyle = "rgba(2, 6, 23, 0.84)";
-        roundRect(ctx, capX, capY, capW, capH, 22);
+        ctx.shadowColor = "rgba(2, 6, 23, 0.65)";
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = "rgba(2, 6, 23, 0.88)";
+        roundRect(ctx, capX, capY, capW, capH, 24);
         ctx.fill();
-        ctx.strokeStyle = `${pal.accent}99`;
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+
+        ctx.strokeStyle = activeSceneBg ? "rgba(251, 191, 36, 0.82)" : `${pal.accent}99`;
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(caption, W / 2, capY + 49, capW - 36);
+        if (totalLineW <= capW - 44) {
+          // Draw RTL word-by-word with molten-gold active karaoke pill
+          let curX = W / 2 + totalLineW / 2;
+          ctx.textAlign = "right";
+          chunkWords.forEach((word, wi) => {
+            const ww = wordWidths[wi];
+            if (wi === activeWordIdx) {
+              ctx.save();
+              roundRect(ctx, curX - ww - 10, capY + 14, ww + 20, 48, 12);
+              ctx.fillStyle = "rgba(245, 158, 11, 0.28)";
+              ctx.fill();
+              ctx.restore();
+              ctx.fillStyle = "#fde047";
+            } else if (wi < activeWordIdx) {
+              ctx.fillStyle = "#f8fafc";
+            } else {
+              ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+            }
+            ctx.fillText(word, curX, capY + 50);
+            curX -= ww + spaceW;
+          });
+        } else {
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#fde047";
+          ctx.fillText(chunkWords.join(" "), W / 2, capY + 50, capW - 36);
+        }
         ctx.restore();
       }
+    }
+
+    // v118 Cinema Ultra: Opening Pixar Golden Starburst + Soft Cinema End-Fade Dip
+    if (activeSceneBg && p > 0.01 && p < 0.22) {
+      const burstT = p / 0.22;
+      ctx.save();
+      ctx.globalAlpha = (1 - burstT) * 0.85;
+      for (let sp = 0; sp < 8; sp++) {
+        const ang = (sp / 8) * Math.PI * 2 + burstT * 0.6;
+        const dist = 35 + burstT * 115;
+        const sx = W - padX - 80 + Math.cos(ang) * dist;
+        const sy = 175 + Math.sin(ang) * dist * 0.55;
+        const sr = (1 - burstT) * 9 + 2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fillStyle = sp % 2 === 0 ? "#fef08a" : "#f59e0b";
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (activeSceneBg && p > 0.93 && p < 0.995) {
+      const dip = clamp01((p - 0.93) / 0.065) * 0.32;
+      ctx.save();
+      ctx.fillStyle = `rgba(2, 6, 23, ${dip})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
     }
 
     if (activeSceneBg) {
