@@ -278,6 +278,9 @@ export default function PdfToPptxPage() {
   const [generating, setGenerating] = useState(false);
   const [rewriting, setRewriting] = useState<string | null>(null);
   const [exportingPptx, setExportingPptx] = useState(false);
+  const [generatingScenes, setGeneratingScenes] = useState(false);
+  const [sceneProgress, setSceneProgress] = useState("");
+  const [generatingOneScene, setGeneratingOneScene] = useState(false);
   const [exportingCarousel, setExportingCarousel] = useState(false);
   const [savingStudio, setSavingStudio] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -613,6 +616,98 @@ export default function PdfToPptxPage() {
     }
   }
 
+  async function generateSceneForSlide(sl: DeckSlide): Promise<string> {
+    const promptText = String(
+      (sl.content as Record<string, unknown>)?.imagePrompt ||
+        `${sl.title} ${sl.subtitle || ""}`
+    );
+    const res = await fetch("/api/ai/slide-scene", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        imagePrompt: promptText,
+        title: sl.title,
+        subject,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.dataUrl) {
+      throw new Error(data?.error || "تعذر توليد مشهد 3D");
+    }
+    return String(data.dataUrl);
+  }
+
+  async function handleGenerateAll3DScenes() {
+    if (slides.length === 0 || generatingScenes) return;
+    setGeneratingScenes(true);
+    setError("");
+    setOkMsg("");
+    let done = 0;
+    let okCount = 0;
+    const total = slides.length;
+    setSceneProgress(`جاري رسم 0 / ${total} مشهد 3D Pixar...`);
+
+    // Process 2 slides at a time for smooth mobile performance
+    for (let i = 0; i < total; i += 2) {
+      const batch = [i, i + 1].filter((idx) => idx < total);
+      await Promise.all(
+        batch.map(async (idx) => {
+          try {
+            const url = await generateSceneForSlide(slides[idx]);
+            okCount += 1;
+            setSlides((prev) =>
+              prev.map((item, k) =>
+                k === idx
+                  ? {
+                      ...item,
+                      content: { ...(item.content || {}), sceneBgUrl: url },
+                    }
+                  : item
+              )
+            );
+          } catch {
+            // Skip failed slide gracefully without blocking others
+          } finally {
+            done += 1;
+            setSceneProgress(`جاري رسم ${done} / ${total} مشهد 3D Pixar...`);
+          }
+        })
+      );
+    }
+
+    setGeneratingScenes(false);
+    setSceneProgress("");
+    if (okCount > 0) {
+      setOkMsg(`تم رسم ${okCount} مشهد 3D Pixar فاخر بنجاح! نزّل البوربوينت الآن.`);
+    } else {
+      setError("تعذر توليد مشاهد 3D حالياً — تأكد من الإنترنت وجرّب مرة أخرى.");
+    }
+  }
+
+  async function handleGenerateSingle3DScene(idx: number) {
+    if (!slides[idx] || generatingOneScene) return;
+    setGeneratingOneScene(true);
+    setError("");
+    try {
+      const url = await generateSceneForSlide(slides[idx]);
+      setSlides((prev) =>
+        prev.map((item, k) =>
+          k === idx
+            ? {
+                ...item,
+                content: { ...(item.content || {}), sceneBgUrl: url },
+              }
+            : item
+        )
+      );
+      setOkMsg(`تم رسم مشهد 3D Pixar للشريحة #${idx + 1} بنجاح!`);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "تعذر رسم مشهد 3D لهذه الشريحة.");
+    } finally {
+      setGeneratingOneScene(false);
+    }
+  }
+
   async function handleDownloadPptx() {
     if (slides.length === 0) return;
     setExportingPptx(true);
@@ -910,7 +1005,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v5.3
+                  v6.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1306,6 +1401,21 @@ export default function PdfToPptxPage() {
                     معاينة العرض الكامل
                   </button>
                   <button
+                    type="button"
+                    onClick={handleGenerateAll3DScenes}
+                    disabled={generatingScenes}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-fuchsia-600 via-pink-500 to-amber-500 text-white font-black text-xs flex items-center gap-1.5 shadow-lg disabled:opacity-60"
+                  >
+                    {generatingScenes ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                    {generatingScenes
+                      ? sceneProgress || "جاري رسم مشاهد 3D..."
+                      : "🎨 مشاهد 3D Pixar لكل الشرائح"}
+                  </button>
+                  <button
                     onClick={handleDownloadPptx}
                     disabled={exportingPptx}
                     className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow disabled:opacity-60"
@@ -1391,21 +1501,41 @@ export default function PdfToPptxPage() {
                   }}
                   className="aspect-video rounded-3xl border border-[#2a3f66] shadow-2xl p-5 sm:p-7 flex flex-col justify-between overflow-hidden relative"
                 >
+                  {typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image") && (
+                    <>
+                      <img
+                        src={c.sceneBgUrl}
+                        alt={currentSlide.title}
+                        className="absolute inset-0 w-full h-full object-cover z-0"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/65 via-slate-950/40 to-slate-950/20 z-0" />
+                    </>
+                  )}
                   {/* Top Bar */}
-                  <div className="flex items-center justify-between text-[10px] sm:text-xs opacity-80">
+                  <div className="relative z-10 flex items-center justify-between text-[10px] sm:text-xs opacity-95">
                     <span
                       style={{ color: activeTheme.accentHex }}
                       className="font-black"
                     >
                       {subject || brandName}
                     </span>
-                    <span style={{ color: activeTheme.subHex }}>
-                      شريحة {selectedIdx + 1} / {slides.length}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateSingle3DScene(selectedIdx)}
+                        disabled={generatingOneScene}
+                        className="px-2 py-0.5 rounded-lg bg-fuchsia-600/80 hover:bg-fuchsia-500 text-white text-[10px] font-black disabled:opacity-50"
+                      >
+                        {generatingOneScene ? "جاري الرسم..." : "🎨 رسم 3D"}
+                      </button>
+                      <span style={{ color: activeTheme.subHex }}>
+                        شريحة {selectedIdx + 1} / {slides.length}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Center Body by Layout */}
-                  <div className="my-auto py-2 flex flex-col gap-2.5 overflow-hidden">
+                  <div className="relative z-10 my-auto py-2 flex flex-col gap-2.5 overflow-hidden">
                     {currentSlide.layout === "cover" ? (
                       <div className="text-center flex flex-col items-center gap-2">
                         <span

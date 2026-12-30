@@ -305,7 +305,13 @@ export async function exportLessonToPPTX(params: {
   slides.forEach((sl, idx) => {
     const slide = pptx.addSlide();
     const isCover = sl.layout === "cover";
-    const bgData = isCover ? coverBackdrop : contentBackdrop;
+    const c = sl.content || {};
+    const sceneBgUrl =
+      typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image")
+        ? c.sceneBgUrl
+        : "";
+    const isStorybook = Boolean(sceneBgUrl);
+    const bgData = sceneBgUrl || (isCover ? coverBackdrop : contentBackdrop);
 
     if (bgData) {
       slide.background = { data: bgData };
@@ -313,11 +319,23 @@ export async function exportLessonToPPTX(params: {
       slide.background = { color: pal.bg };
     }
 
+    // In 3D Pixar Storybook mode, use warm parchment cards & dark readable ink over the rich 3D scene
+    const effPal: PptxPalette = isStorybook
+      ? {
+          ...pal,
+          ink: "1E293B",
+          sub: "7C2D12",
+          cardBg: "FFFDF5",
+          cardAlt: "FEF3C7",
+          cardBorder: "D97706",
+          isDark: false,
+        }
+      : pal;
+
     if (sl.speaker_notes?.trim()) {
       slide.addNotes(sl.speaker_notes.trim());
     }
 
-    const c = sl.content || {};
     const imgData =
       typeof c.imageDataUrl === "string" && c.imageDataUrl.startsWith("data:image")
         ? c.imageDataUrl
@@ -348,7 +366,7 @@ export async function exportLessonToPPTX(params: {
         y: 0,
         w: 13.33,
         h: 0.09,
-        fill: { color: pal.cardAlt },
+        fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
         line: { color: pal.cardAlt, width: 0 },
       });
       slide.addShape(pptx.ShapeType.rect, {
@@ -367,7 +385,7 @@ export async function exportLessonToPPTX(params: {
         y: 0.22,
         w: 3.25,
         h: 0.36,
-        fill: { color: pal.cardAlt },
+        fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
         line: { color: slideAccent, width: 1 },
       });
       slide.addText(topLabel, {
@@ -408,20 +426,33 @@ export async function exportLessonToPPTX(params: {
 
     if (isCover) {
       // === LUXURY ILLUSTRATED COVER SLIDE ===
-      const heroArt =
-        imgData ||
-        renderLuxuryScenePNG(
-          sceneId,
-          {
-            isDark: pal.isDark,
-            cardBg: pal.cardBg,
-            cardAlt: pal.cardAlt,
-            accent: pal.accent,
-            accent2: pal.accent2,
-          },
-          getLayoutBadgeLabel("cover", subject),
-          false
-        );
+      const heroArt = isStorybook
+        ? imgData
+        : imgData ||
+          renderLuxuryScenePNG(
+            sceneId,
+            {
+              isDark: pal.isDark,
+              cardBg: pal.cardBg,
+              cardAlt: pal.cardAlt,
+              accent: pal.accent,
+              accent2: pal.accent2,
+            },
+            getLayoutBadgeLabel("cover", subject),
+            false
+          );
+
+      // Storybook carved parchment title card backing on cover so title pops cleanly over 3D Pixar art
+      if (isStorybook) {
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 1.4,
+          y: 0.9,
+          w: 10.53,
+          h: 4.15,
+          fill: { color: "FFFDF5", transparency: 14 },
+          line: { color: "D97706", width: 3 },
+        });
+      }
 
       if (heroArt) {
         slide.addImage({
@@ -472,7 +503,7 @@ export async function exportLessonToPPTX(params: {
         h: 1.85,
         fontSize: 38,
         bold: true,
-        color: pal.ink,
+        color: effPal.ink,
         fontFace,
         align: alignDir,
         valign: "middle",
@@ -507,7 +538,7 @@ export async function exportLessonToPPTX(params: {
           h: 0.85,
           fontSize: 20,
           bold: true,
-          color: pal.sub,
+          color: effPal.sub,
           fontFace,
           align: alignDir,
           rtlMode: true,
@@ -520,7 +551,7 @@ export async function exportLessonToPPTX(params: {
         y: 5.55,
         w: 4.2,
         h: 0.52,
-        fill: { color: pal.cardBg },
+        fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
         line: { color: pal.accent2, width: 1.5 },
       });
       slide.addText(`إعداد: ${brandName || "أستاذ موشن PRO"}`, {
@@ -530,33 +561,45 @@ export async function exportLessonToPPTX(params: {
         h: 0.46,
         fontSize: 14,
         bold: true,
-        color: pal.ink,
+        color: effPal.ink,
         fontFace,
         align: "center",
         rtlMode: true,
       });
     } else {
       // === CONTENT SLIDE HEADER ===
-      // Right vertical accent bar beside slide title
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: 12.72,
-        y: 0.78,
-        w: 0.12,
-        h: sl.subtitle ? 1.05 : 0.72,
-        fill: { color: slideAccent },
-        line: { color: slideAccent, width: 0 },
-      });
+      if (isStorybook) {
+        // Carved golden-wood title banner plaque floating over 3D Pixar scene
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 1.95,
+          y: 0.66,
+          w: 10.85,
+          h: sl.subtitle ? 1.18 : 0.82,
+          fill: { color: "9A3412", transparency: 6 },
+          line: { color: "FDE68A", width: 2.5 },
+        });
+      } else {
+        // Right vertical accent bar beside slide title
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 12.72,
+          y: 0.78,
+          w: 0.12,
+          h: sl.subtitle ? 1.05 : 0.72,
+          fill: { color: slideAccent },
+          line: { color: slideAccent, width: 0 },
+        });
+      }
 
       slide.addText(formatScientificText(sl.title || ""), {
-        x: 0.65,
-        y: 0.74,
-        w: 11.9,
+        x: isStorybook ? 2.15 : 0.65,
+        y: 0.72,
+        w: isStorybook ? 10.45 : 11.9,
         h: 0.72,
-        fontSize: 29,
+        fontSize: isStorybook ? 26 : 29,
         bold: true,
-        color: pal.ink,
+        color: isStorybook ? "FFFFFF" : pal.ink,
         fontFace,
-        align: "right",
+        align: isStorybook ? "center" : "right",
         rtlMode: true,
       });
 
@@ -568,7 +611,7 @@ export async function exportLessonToPPTX(params: {
           h: 0.42,
           fontSize: 15,
           bold: true,
-          color: pal.sub,
+          color: isStorybook ? "FEF3C7" : pal.sub,
           fontFace,
           align: "right",
           rtlMode: true,
@@ -602,7 +645,7 @@ export async function exportLessonToPPTX(params: {
         sl.layout === "quiz";
 
       const generatedArt =
-        !imgData && supportsVisualPanel
+        !isStorybook && !imgData && supportsVisualPanel
           ? renderLuxuryScenePNG(
               sceneId,
               sceneColors,
@@ -611,8 +654,8 @@ export async function exportLessonToPPTX(params: {
             )
           : "";
 
-      // Compact full-color illustrated medallion in header for wide layouts (compare/stats/table/mindmap/chart/bilingual/endscreen)
-      if (!supportsVisualPanel && !imgData) {
+      // Compact full-color illustrated medallion in header for wide layouts (non-storybook mode)
+      if (!isStorybook && !supportsVisualPanel && !imgData) {
         const emblemPng = renderLuxuryScenePNG(
           sceneId,
           sceneColors,
@@ -632,8 +675,9 @@ export async function exportLessonToPPTX(params: {
       }
 
       const panelVisual = imgData || generatedArt;
-      const bodyW = panelVisual ? 7.75 : 12.1;
-      const bodyX = panelVisual ? 5.05 : 0.65;
+      const keepLeftOpenFor3D = isStorybook && supportsVisualPanel;
+      const bodyW = panelVisual || keepLeftOpenFor3D ? 7.75 : 12.1;
+      const bodyX = panelVisual || keepLeftOpenFor3D ? 5.05 : 0.65;
       const contentTop = sl.subtitle ? 2.12 : 1.9;
 
       if (sl.layout === "bullets") {
@@ -654,7 +698,7 @@ export async function exportLessonToPPTX(params: {
             y: ry,
             w: bodyW,
             h: cardH,
-            fill: { color: pal.cardBg },
+            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
             line: { color: rowColor, width: 1.4 },
           });
 
@@ -698,7 +742,7 @@ export async function exportLessonToPPTX(params: {
             h: cardH - 0.1,
             fontSize: count >= 5 ? 15 : 17,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "right",
             valign: "middle",
@@ -717,7 +761,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop,
           w: 5.85,
           h: 4.55,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent, width: 2 },
         });
         // Solid colored header banner (Right)
@@ -751,7 +795,7 @@ export async function exportLessonToPPTX(params: {
             h: 3.45,
             fontSize: 15,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "right",
             valign: "top",
@@ -765,7 +809,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop,
           w: 5.85,
           h: 4.55,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent2, width: 2 },
         });
         // Solid colored header banner (Left)
@@ -799,7 +843,7 @@ export async function exportLessonToPPTX(params: {
             h: 3.45,
             fontSize: 15,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "right",
             valign: "top",
@@ -893,7 +937,7 @@ export async function exportLessonToPPTX(params: {
             y: ry,
             w: sCardW,
             h: cardH,
-            fill: { color: pal.cardBg },
+            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
             line: { color: nodeColor, width: 1.5 },
           });
 
@@ -908,7 +952,7 @@ export async function exportLessonToPPTX(params: {
             h: cardH - 0.1,
             fontSize: count >= 5 ? 15 : 16,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "right",
             valign: "middle",
@@ -944,7 +988,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop + 0.62,
           w: bodyW,
           h: 2.35,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent, width: 2.8 },
         });
         slide.addShape(pptx.ShapeType.roundRect, {
@@ -952,7 +996,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop + 0.72,
           w: bodyW - 0.2,
           h: 2.15,
-          fill: { color: pal.cardAlt },
+          fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent2, width: 1 },
         });
 
@@ -983,7 +1027,7 @@ export async function exportLessonToPPTX(params: {
             y: contentTop + 3.18,
             w: bodyW,
             h: 1.15,
-            fill: { color: pal.cardBg },
+            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
             line: { color: pal.accent2, width: 1.8 },
           });
           slide.addText(`💡 مثال تطبيقي:  ${exText}`, {
@@ -993,7 +1037,7 @@ export async function exportLessonToPPTX(params: {
             h: 1.03,
             fontSize: 17,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "right",
             valign: "middle",
@@ -1093,7 +1137,7 @@ export async function exportLessonToPPTX(params: {
           y: hubY - 0.08,
           w: hubW + 0.16,
           h: hubH + 0.16,
-          fill: { color: pal.cardAlt },
+          fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent2, width: 1.5 },
         });
         slide.addShape(pptx.ShapeType.roundRect, {
@@ -1131,7 +1175,7 @@ export async function exportLessonToPPTX(params: {
             y: by,
             w: 3.5,
             h: 0.96,
-            fill: { color: pal.cardBg },
+            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
             line: { color: colColor, width: 2 },
           });
           slide.addShape(pptx.ShapeType.rect, {
@@ -1149,7 +1193,7 @@ export async function exportLessonToPPTX(params: {
             h: 0.8,
             fontSize: 15,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "center",
             valign: "middle",
@@ -1168,7 +1212,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop + 0.1,
           w: 5.85,
           h: 4.35,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent, width: 2 },
         });
         slide.addShape(pptx.ShapeType.roundRect, {
@@ -1199,7 +1243,7 @@ export async function exportLessonToPPTX(params: {
           h: 3.2,
           fontSize: 21,
           bold: true,
-          color: pal.ink,
+          color: effPal.ink,
           fontFace,
           align: "center",
           valign: "middle",
@@ -1212,7 +1256,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop + 0.1,
           w: 5.85,
           h: 4.35,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent2, width: 2 },
         });
         slide.addShape(pptx.ShapeType.roundRect, {
@@ -1242,7 +1286,7 @@ export async function exportLessonToPPTX(params: {
           h: 3.2,
           fontSize: 20,
           bold: true,
-          color: pal.ink,
+          color: effPal.ink,
           fontFace: "Arial",
           align: "center",
           valign: "middle",
@@ -1288,7 +1332,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop,
           w: 12.05,
           h: 4.55,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.cardBorder, width: 1.5 },
         });
 
@@ -1334,7 +1378,7 @@ export async function exportLessonToPPTX(params: {
             y: baseY - bh - 0.44,
             w: barW * 0.76,
             h: 0.36,
-            fill: { color: pal.cardAlt },
+            fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
             line: { color: barCol, width: 1.2 },
           });
           slide.addText(String(val), {
@@ -1357,7 +1401,7 @@ export async function exportLessonToPPTX(params: {
             h: 0.45,
             fontSize: 14,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "center",
             rtlMode: true,
@@ -1420,7 +1464,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop + 0.15,
           w: 5.75,
           h: 2.55,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent, width: 2.5, dashType: "dash" },
         });
         slide.addText(`▶  ${nextLbl}`, {
@@ -1442,7 +1486,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop + 0.15,
           w: 5.75,
           h: 2.55,
-          fill: { color: pal.cardBg },
+          fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent2, width: 2.5, dashType: "dash" },
         });
         slide.addText(`📚  ${plLbl}`, {
@@ -1499,7 +1543,7 @@ export async function exportLessonToPPTX(params: {
             y: contentTop + 0.2,
             w,
             h: 3.9,
-            fill: { color: pal.cardBg },
+            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
             line: { color: kpiColor, width: 2 },
           });
           // Thick top jewel accent bar
@@ -1517,7 +1561,7 @@ export async function exportLessonToPPTX(params: {
             y: contentTop + 0.65,
             w: 0.56,
             h: 0.56,
-            fill: { color: pal.cardAlt },
+            fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
             line: { color: kpiColor, width: 1.8 },
           });
           slide.addText(String(i + 1), {
@@ -1565,7 +1609,7 @@ export async function exportLessonToPPTX(params: {
             h: 1.1,
             fontSize: cols >= 4 ? 14 : 17,
             bold: true,
-            color: pal.ink,
+            color: effPal.ink,
             fontFace,
             align: "center",
             valign: "top",
@@ -1583,7 +1627,7 @@ export async function exportLessonToPPTX(params: {
           y: contentTop,
           w: bodyW,
           h: 0.92,
-          fill: { color: pal.cardAlt },
+          fill: { color: effPal.cardAlt, transparency: isStorybook ? 10 : 0 },
           line: { color: pal.accent, width: 1.8 },
         });
         slide.addText(`❓  ${qText}`, {
@@ -1593,7 +1637,7 @@ export async function exportLessonToPPTX(params: {
           h: 0.8,
           fontSize: 19,
           bold: true,
-          color: pal.ink,
+          color: effPal.ink,
           fontFace,
           align: "right",
           valign: "middle",
@@ -1666,7 +1710,7 @@ export async function exportLessonToPPTX(params: {
             y: contentTop,
             w: 4.2,
             h: 4.25,
-            fill: { color: pal.cardBg },
+            fill: { color: effPal.cardBg, transparency: isStorybook ? 10 : 0 },
             line: { color: slideAccent, width: 2 },
           });
           slide.addImage({
