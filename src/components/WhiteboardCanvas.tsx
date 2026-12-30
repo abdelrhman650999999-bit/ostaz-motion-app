@@ -396,6 +396,256 @@ function renderAnnotationStrokes(
   });
 }
 
+function easeOutBack(t: number): number {
+  const x = clamp01(t);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function drawPixarWoodBanner(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  animT: number
+) {
+  const s = 0.88 + 0.12 * easeOutBack(animT);
+  ctx.save();
+  ctx.globalAlpha = clamp01(animT * 1.4);
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.scale(s, s);
+  ctx.translate(-(x + w / 2), -(y + h / 2));
+
+  // Deep storybook drop shadow
+  ctx.shadowColor = "rgba(2, 6, 23, 0.62)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 10;
+
+  // Carved walnut 3D gradient
+  const woodGrad = ctx.createLinearGradient(x, y, x, y + h);
+  woodGrad.addColorStop(0, "#7c3f1d");
+  woodGrad.addColorStop(0.28, "#5a2a10");
+  woodGrad.addColorStop(0.76, "#3f1c0a");
+  woodGrad.addColorStop(1, "#2a1105");
+  roundRect(ctx, x, y, w, h, 24);
+  ctx.fillStyle = woodGrad;
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  // Subtle top glossy rim highlight
+  const gloss = ctx.createLinearGradient(x, y, x, y + h * 0.45);
+  gloss.addColorStop(0, "rgba(254, 243, 199, 0.24)");
+  gloss.addColorStop(1, "rgba(254, 243, 199, 0)");
+  roundRect(ctx, x + 6, y + 5, w - 12, h * 0.42, 18);
+  ctx.fillStyle = gloss;
+  ctx.fill();
+
+  // Outer molten-gold bevel border
+  const goldGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+  goldGrad.addColorStop(0, "#fde68a");
+  goldGrad.addColorStop(0.5, "#f59e0b");
+  goldGrad.addColorStop(1, "#fcd34d");
+  roundRect(ctx, x, y, w, h, 24);
+  ctx.strokeStyle = goldGrad;
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+
+  // Inner carved gold trim
+  roundRect(ctx, x + 8, y + 8, w - 16, h - 16, 18);
+  ctx.strokeStyle = "rgba(253, 224, 71, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // 4 metallic golden corner rivets
+  const rivets = [
+    [x + 22, y + 22],
+    [x + w - 22, y + 22],
+    [x + 22, y + h - 22],
+    [x + w - 22, y + h - 22],
+  ];
+  for (const [rx, ry] of rivets) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#fde68a";
+    ctx.fill();
+    ctx.strokeStyle = "#92400e";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPixarTeacherAvatar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  p: number,
+  isTalking: boolean
+) {
+  const bob = Math.sin(p * Math.PI * 8) * (r * 0.055);
+  const blinkCycle = (p * 5.2) % 1;
+  const isBlinking = blinkCycle > 0.92;
+  const mouthOpen = isTalking ? (0.35 + 0.65 * Math.abs(Math.sin(p * Math.PI * 24))) : 0.12;
+
+  ctx.save();
+  ctx.translate(cx, cy + bob);
+
+  // Soft golden halo shadow
+  ctx.shadowColor = "rgba(245, 158, 11, 0.45)";
+  ctx.shadowBlur = 22;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  const bg = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.1, 0, 0, r);
+  bg.addColorStop(0, "#1e3a8a");
+  bg.addColorStop(0.7, "#0f172a");
+  bg.addColorStop(1, "#020617");
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Clip inside medallion circle
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Blazer shoulders (navy with 3D lighting)
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.88, r * 0.78, r * 0.56, 0, Math.PI, Math.PI * 2);
+  const coat = ctx.createLinearGradient(-r * 0.6, r * 0.35, r * 0.6, r);
+  coat.addColorStop(0, "#1d4ed8");
+  coat.addColorStop(1, "#0f172a");
+  ctx.fillStyle = coat;
+  ctx.fill();
+
+  // White shirt V-collar & gold tie
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.22, r * 0.42);
+  ctx.lineTo(0, r * 0.82);
+  ctx.lineTo(r * 0.22, r * 0.42);
+  ctx.closePath();
+  ctx.fillStyle = "#f8fafc";
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.06, r * 0.52);
+  ctx.lineTo(r * 0.06, r * 0.52);
+  ctx.lineTo(r * 0.09, r * 0.88);
+  ctx.lineTo(-r * 0.09, r * 0.88);
+  ctx.closePath();
+  ctx.fillStyle = "#f59e0b";
+  ctx.fill();
+
+  // Neck
+  ctx.fillStyle = "#e0a57c";
+  roundRect(ctx, -r * 0.13, r * 0.24, r * 0.26, r * 0.24, 8);
+  ctx.fill();
+
+  // 3D Pixar-shaded head
+  const faceGrad = ctx.createRadialGradient(-r * 0.14, -r * 0.16, r * 0.06, 0, -r * 0.04, r * 0.48);
+  faceGrad.addColorStop(0, "#ffdbb8");
+  faceGrad.addColorStop(0.68, "#f0b488");
+  faceGrad.addColorStop(1, "#c98558");
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.05, r * 0.38, r * 0.42, 0, 0, Math.PI * 2);
+  ctx.fillStyle = faceGrad;
+  ctx.fill();
+
+  // Styled 3D dark hair sweep
+  const hairGrad = ctx.createLinearGradient(-r * 0.4, -r * 0.55, r * 0.4, -r * 0.1);
+  hairGrad.addColorStop(0, "#334155");
+  hairGrad.addColorStop(0.5, "#1e293b");
+  hairGrad.addColorStop(1, "#0f172a");
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.16, r * 0.4, Math.PI * 1.04, Math.PI * 1.96);
+  ctx.quadraticCurveTo(r * 0.15, -r * 0.32, -r * 0.39, -r * 0.18);
+  ctx.closePath();
+  ctx.fillStyle = hairGrad;
+  ctx.fill();
+
+  // Eyes (blinking smoothly)
+  const eyeY = -r * 0.07;
+  const eyeDX = r * 0.145;
+  for (const dir of [-1, 1]) {
+    if (isBlinking) {
+      ctx.beginPath();
+      ctx.moveTo(dir * eyeDX - r * 0.06, eyeY);
+      ctx.lineTo(dir * eyeDX + r * 0.06, eyeY);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(dir * eyeDX, eyeY, r * 0.062, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dir * eyeDX + r * 0.012, eyeY, r * 0.036, 0, Math.PI * 2);
+      ctx.fillStyle = "#0f172a";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dir * eyeDX + r * 0.024, eyeY - r * 0.018, r * 0.015, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+    }
+    // Round Pixar glasses frame
+    ctx.beginPath();
+    ctx.arc(dir * eyeDX, eyeY, r * 0.115, 0, Math.PI * 2);
+    ctx.strokeStyle = "#fbbf24";
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  }
+  // Glasses bridge
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.03, eyeY);
+  ctx.lineTo(r * 0.03, eyeY);
+  ctx.strokeStyle = "#fbbf24";
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  // Warm animated smile / talking mouth
+  const mouthY = r * 0.14;
+  ctx.beginPath();
+  ctx.ellipse(0, mouthY, r * 0.11, r * (0.028 + 0.065 * mouthOpen), 0, 0, Math.PI);
+  ctx.fillStyle = "#7f1d1d";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.11, mouthY);
+  ctx.quadraticCurveTo(0, mouthY + r * 0.05, r * 0.11, mouthY);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Outer molten-gold medallion ring
+  const ringGrad = ctx.createLinearGradient(-r, -r, r, r);
+  ringGrad.addColorStop(0, "#fef08a");
+  ringGrad.addColorStop(0.5, "#f59e0b");
+  ringGrad.addColorStop(1, "#fde047");
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = ringGrad;
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+
+  // Small live golden pointer dot at right edge
+  const pulse = 1 + 0.18 * Math.sin(p * Math.PI * 12);
+  ctx.beginPath();
+  ctx.arc(r * 0.86, -r * 0.45, 7 * pulse, 0, Math.PI * 2);
+  ctx.fillStyle = "#fde047";
+  ctx.fill();
+
+  ctx.restore();
+}
+
 export default function WhiteboardCanvas({
   slide,
   slideIndex,
@@ -580,14 +830,32 @@ export default function WhiteboardCanvas({
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, W, H);
 
+      // Volumetric warm golden sun-ray shafts drifting gently from upper-right
+      const rayShift = Math.sin(p * Math.PI * 2) * 35;
+      for (let rIdx = 0; rIdx < 3; rIdx++) {
+        const rx = W * (0.72 + rIdx * 0.11) + rayShift;
+        const rayGrad = ctx.createLinearGradient(rx, 0, rx - 340, H * 0.78);
+        rayGrad.addColorStop(0, "rgba(254, 240, 138, 0.14)");
+        rayGrad.addColorStop(0.55, "rgba(251, 191, 36, 0.05)");
+        rayGrad.addColorStop(1, "rgba(251, 191, 36, 0)");
+        ctx.beginPath();
+        ctx.moveTo(rx - 55, 0);
+        ctx.lineTo(rx + 65, 0);
+        ctx.lineTo(rx - 220, H * 0.85);
+        ctx.lineTo(rx - 410, H * 0.85);
+        ctx.closePath();
+        ctx.fillStyle = rayGrad;
+        ctx.fill();
+      }
+
       // Subtle floating golden Pixar dust motes for living animation feel
-      for (let m = 0; m < 14; m++) {
+      for (let m = 0; m < 16; m++) {
         const mx = ((m * 173 + slideIndex * 97 + p * 120) % (W - 80)) + 40;
         const my = ((m * 131 + slideIndex * 61 - p * 90 + H) % (H - 80)) + 40;
         const mr = 2.5 + (m % 3) * 1.6;
         ctx.beginPath();
         ctx.arc(mx, my, mr, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(253, 224, 71, ${0.18 + (m % 4) * 0.08})`;
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.2 + (m % 4) * 0.08})`;
         ctx.fill();
       }
       ctx.restore();
@@ -640,11 +908,22 @@ export default function WhiteboardCanvas({
       ctx.fillRect(0, H - 22, W, 22);
     }
 
-    // Pack I (v76): Crisp subtle frame border & accent top-right glow
+    // Cinema 3D Gold Storybook Frame (when 3D art active) or subtle studio frame
     ctx.save();
-    ctx.strokeStyle = pal.isDark ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.07)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(24, 24, W - 48, H - 48);
+    if (activeSceneBg) {
+      roundRect(ctx, 20, 20, W - 40, H - 40, 26);
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      roundRect(ctx, 30, 30, W - 60, H - 60, 20);
+      ctx.strokeStyle = "rgba(254, 243, 199, 0.22)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = pal.isDark ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.07)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(24, 24, W - 48, H - 48);
+    }
     ctx.restore();
 
     ctx.save();
@@ -679,17 +958,43 @@ export default function WhiteboardCanvas({
     const contentW = W - padX * 2;
     let activeTip: { tipX: number; tipY: number } | null = null;
 
-    ctx.font = `700 ${aspect === "9:16" ? 32 : 28}px ${fontFamily}`;
-    ctx.fillStyle = pal.subInk;
-    ctx.textAlign = "right";
+    ctx.font = `800 ${aspect === "9:16" ? 30 : 26}px ${fontFamily}`;
     ctx.direction = "rtl";
-    ctx.fillText(subject || brandName, W - padX, 76);
+    const subjLabel = subject || brandName;
+    const countLabel = `شريحة ${slideIndex + 1} / ${totalSlides}`;
+    if (activeSceneBg) {
+      const sw = Math.min(460, ctx.measureText(subjLabel).width + 46);
+      roundRect(ctx, W - padX - sw, 40, sw, 48, 24);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#fde68a";
+      ctx.textAlign = "right";
+      ctx.fillText(subjLabel, W - padX - 22, 72);
 
-    ctx.textAlign = "left";
-    ctx.fillText(`شريحة ${slideIndex + 1} / ${totalSlides}`, padX, 76);
+      const cw = Math.min(260, ctx.measureText(countLabel).width + 44);
+      roundRect(ctx, padX, 40, cw, 48, 24);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.fillText(countLabel, padX + 22, 72);
+    } else {
+      ctx.fillStyle = pal.subInk;
+      ctx.textAlign = "right";
+      ctx.fillText(subjLabel, W - padX, 76);
 
-    ctx.fillStyle = pal.accent;
-    ctx.fillRect(W - padX - 180 * enterT, 96, 180 * enterT, 6);
+      ctx.textAlign = "left";
+      ctx.fillText(countLabel, padX, 76);
+
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(W - padX - 180 * enterT, 96, 180 * enterT, 6);
+    }
 
     // Day 43: Animated Highlighter Sweep across title zone
     if (highlightSweep && slide.layout !== "cover") {
@@ -727,10 +1032,15 @@ export default function WhiteboardCanvas({
       );
       if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
 
+      const titleY = aspect === "9:16" ? 820 : 540;
+      if (activeSceneBg) {
+        const bw = Math.min(contentW, aspect === "9:16" ? 900 : 1360);
+        const bh = slide.subtitle ? 250 : 165;
+        drawPixarWoodBanner(ctx, W / 2 - bw / 2, titleY - 96, bw, bh, (p - 0.16) / 0.24);
+      }
       ctx.font = `900 ${aspect === "9:16" ? 78 : 84}px ${fontFamily}`;
       ctx.fillStyle = pal.ink;
-      const titleY = aspect === "9:16" ? 820 : 540;
-      const tRes = drawRevealRTLText(ctx, formatScientificText(slide.title), W / 2, titleY, contentW, (p - 0.3) / 0.35, "center");
+      const tRes = drawRevealRTLText(ctx, formatScientificText(slide.title), W / 2, titleY, contentW - 80, (p - 0.3) / 0.35, "center");
       if (tRes.active) activeTip = tRes;
 
       const lineP = easeOutCubic((p - 0.58) / 0.14);
@@ -753,15 +1063,23 @@ export default function WhiteboardCanvas({
       const iconTip = drawProgressiveStrokeIcon(ctx, iconKey, padX, 130, iconSize, iconProg, pal.accent, 6);
       if (iconProg > 0 && iconProg < 1 && iconTip) activeTip = iconTip;
 
-      ctx.font = `900 ${aspect === "9:16" ? 60 : 62}px ${fontFamily}`;
+      if (activeSceneBg) {
+        const bannerW = contentW - iconSize - 24;
+        const bannerX = W - padX - bannerW;
+        const bannerH = slide.subtitle ? 158 : 108;
+        drawPixarWoodBanner(ctx, bannerX, 124, bannerW, bannerH, (p - 0.03) / 0.2);
+      }
+      const headerRightX = activeSceneBg ? W - padX - 34 : W - padX;
+      const headerMaxW = contentW - iconSize - (activeSceneBg ? 92 : 36);
+      ctx.font = `900 ${aspect === "9:16" ? 56 : 58}px ${fontFamily}`;
       ctx.fillStyle = pal.ink;
-      const tRes = drawRevealRTLText(ctx, formatScientificText(slide.title), W - padX, 200, contentW - iconSize - 36, (p - 0.08) / 0.2, "right");
+      const tRes = drawRevealRTLText(ctx, formatScientificText(slide.title), headerRightX, 194, headerMaxW, (p - 0.08) / 0.2, "right");
       if (tRes.active) activeTip = tRes;
 
       if (slide.subtitle) {
-        ctx.font = `700 ${aspect === "9:16" ? 36 : 34}px ${fontFamily}`;
+        ctx.font = `700 ${aspect === "9:16" ? 34 : 32}px ${fontFamily}`;
         ctx.fillStyle = pal.subInk;
-        const sRes = drawRevealRTLText(ctx, formatScientificText(slide.subtitle), W - padX, 260, contentW - iconSize - 36, (p - 0.22) / 0.14, "right");
+        const sRes = drawRevealRTLText(ctx, formatScientificText(slide.subtitle), headerRightX, 252, headerMaxW, (p - 0.22) / 0.14, "right");
         if (sRes.active) activeTip = sRes;
       }
 
@@ -1715,9 +2033,16 @@ export default function WhiteboardCanvas({
       }
     }
 
+    if (activeSceneBg) {
+      const avR = aspect === "9:16" ? 64 : 62;
+      const avX = padX + avR + 4;
+      const avY = H - (aspect === "9:16" ? 260 : 114);
+      drawPixarTeacherAvatar(ctx, avX, avY, avR, p, p > 0.06 && p < 0.96);
+    }
+
     ctx.font = `700 24px ${fontFamily}`;
     ctx.fillStyle = pal.subInk;
-    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha = 0.72;
     ctx.textAlign = "right";
     ctx.fillText(brandName, W - padX, H - 44);
     ctx.globalAlpha = 1;
@@ -1749,6 +2074,7 @@ export default function WhiteboardCanvas({
     liveStroke,
     imgRev,
     slideImgSrc,
+    sceneBgSrc,
   ]);
 
   return (
