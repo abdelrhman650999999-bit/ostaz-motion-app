@@ -67,8 +67,7 @@ function normalizeSlide(
     if (rItems.length === 0 && lItems.length === 0) {
       layout = "bullets";
       const fallbackPts = notesStr
-        .split(/[.،!
-]+/)
+        .split(/[.،!\n]+/)
         .map((s) => s.trim())
         .filter((s) => s.length > 8)
         .slice(0, 4);
@@ -87,8 +86,7 @@ function normalizeSlide(
       : [];
     if (bItems.length === 0) {
       const fallbackPts = notesStr
-        .split(/[.،!
-]+/)
+        .split(/[.،!\n]+/)
         .map((s) => s.trim())
         .filter((s) => s.length > 8)
         .slice(0, 4);
