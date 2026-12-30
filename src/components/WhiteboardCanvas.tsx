@@ -1197,12 +1197,24 @@ export default function WhiteboardCanvas({
 
         const c1P = clamp01((p - 0.3) / 0.3);
         if (c1P > 0) {
-          const rx = W - padX - colW;
+          const c1Spring = easeOutBack(clamp01(c1P * 1.4));
+          const rx = W - padX - colW + (1 - c1Spring) * 70;
           ctx.save();
-          ctx.globalAlpha = easeOutCubic(c1P);
+          ctx.globalAlpha = easeOutCubic(clamp01(c1P * 1.5));
+          ctx.shadowColor = "rgba(2, 6, 23, 0.5)";
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetY = 10;
           roundRect(ctx, rx, bodyTop, colW, cardH, 28);
           ctx.fillStyle = pal.cardBg;
           ctx.fill();
+          ctx.shadowColor = "transparent";
+          const sh1 = ctx.createLinearGradient(rx, bodyTop, rx, bodyTop + 130);
+          sh1.addColorStop(0, "rgba(255,255,255,0.16)");
+          sh1.addColorStop(1, "rgba(255,255,255,0)");
+          roundRect(ctx, rx + 5, bodyTop + 5, colW - 10, 120, 22);
+          ctx.fillStyle = sh1;
+          ctx.fill();
+          roundRect(ctx, rx, bodyTop, colW, cardH, 28);
           ctx.strokeStyle = pal.accent;
           ctx.lineWidth = 4;
           ctx.stroke();
@@ -1223,12 +1235,24 @@ export default function WhiteboardCanvas({
 
         const c2P = clamp01((p - 0.58) / 0.32);
         if (c2P > 0) {
-          const lx = padX;
+          const c2Spring = easeOutBack(clamp01(c2P * 1.4));
+          const lx = padX - (1 - c2Spring) * 70;
           ctx.save();
-          ctx.globalAlpha = easeOutCubic(c2P);
+          ctx.globalAlpha = easeOutCubic(clamp01(c2P * 1.5));
+          ctx.shadowColor = "rgba(2, 6, 23, 0.5)";
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetY = 10;
           roundRect(ctx, lx, bodyTop, colW, cardH, 28);
           ctx.fillStyle = pal.cardBg;
           ctx.fill();
+          ctx.shadowColor = "transparent";
+          const sh2 = ctx.createLinearGradient(lx, bodyTop, lx, bodyTop + 130);
+          sh2.addColorStop(0, "rgba(255,255,255,0.16)");
+          sh2.addColorStop(1, "rgba(255,255,255,0)");
+          roundRect(ctx, lx + 5, bodyTop + 5, colW - 10, 120, 22);
+          ctx.fillStyle = sh2;
+          ctx.fill();
+          roundRect(ctx, lx, bodyTop, colW, cardH, 28);
           ctx.strokeStyle = pal.accent2;
           ctx.lineWidth = 4;
           ctx.stroke();

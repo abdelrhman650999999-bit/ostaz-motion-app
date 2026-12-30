@@ -254,8 +254,16 @@ function drawGlossyCard(
   // Soft inner white rim
   drawRoundRect(ctx, x + 5, y + 5, w - 10, h - 10, Math.max(8, radius - 4));
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
   ctx.stroke();
+
+  // Top glossy 3D glass highlight
+  const sheen = ctx.createLinearGradient(x, y + 4, x, y + h * 0.42);
+  sheen.addColorStop(0, "rgba(255, 255, 255, 0.52)");
+  sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
+  drawRoundRect(ctx, x + 8, y + 6, w - 16, Math.max(16, h * 0.36), Math.max(6, radius - 6));
+  ctx.fillStyle = sheen;
+  ctx.fill();
 
   ctx.restore();
 
@@ -377,6 +385,128 @@ function extractStringArray(val: unknown): string[] {
  * so Arabic Cairo typography, carved wooden title ribbons, glossy speech bubbles,
  * and 3D illustrations look 100% IDENTICAL on Android WPS, PowerPoint, and Google Slides.
  */
+function drawRoyalSunbeamsAndSparkles(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  idx: number
+) {
+  ctx.save();
+  // Soft volumetric golden hour sunbeams from upper-right
+  for (let r = 0; r < 3; r++) {
+    const rx = W * (0.72 + r * 0.1);
+    const ray = ctx.createLinearGradient(rx, 0, rx - 300, H * 0.78);
+    ray.addColorStop(0, "rgba(254, 240, 138, 0.15)");
+    ray.addColorStop(0.5, "rgba(251, 191, 36, 0.05)");
+    ray.addColorStop(1, "rgba(251, 191, 36, 0)");
+    ctx.beginPath();
+    ctx.moveTo(rx - 48, 0);
+    ctx.lineTo(rx + 58, 0);
+    ctx.lineTo(rx - 190, H * 0.85);
+    ctx.lineTo(rx - 360, H * 0.85);
+    ctx.closePath();
+    ctx.fillStyle = ray;
+    ctx.fill();
+  }
+  // Subtle golden dust sparkles
+  for (let m = 0; m < 14; m++) {
+    const mx = ((m * 167 + idx * 89) % (W - 90)) + 45;
+    const my = ((m * 113 + idx * 53) % (H - 110)) + 45;
+    const mr = 2.2 + (m % 3) * 1.5;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(254, 240, 138, ${0.24 + (m % 4) * 0.09})`;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawRoyalGoldFrameAndFooter(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  idx: number,
+  totalSlides: number,
+  subject: string,
+  brandName: string,
+  fontFamily: string,
+  showFooterPills: boolean
+) {
+  ctx.save();
+  // Luxury double-bevel golden storybook frame
+  drawRoundRect(ctx, 14, 14, W - 28, H - 28, 22);
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.62)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  drawRoundRect(ctx, 22, 22, W - 44, H - 44, 16);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Golden corner diamond accents
+  const corners = [
+    [22, 22],
+    [W - 22, 22],
+    [22, H - 22],
+    [W - 22, H - 22],
+  ];
+  for (const [cx, cy] of corners) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#FDE68A";
+    ctx.fill();
+    ctx.strokeStyle = "#92400E";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  if (showFooterPills) {
+    // Bottom thin golden progress bar
+    const prog = Math.max(0.05, Math.min(1, (idx + 1) / Math.max(1, totalSlides)));
+    ctx.fillStyle = "rgba(15, 23, 42, 0.32)";
+    drawRoundRect(ctx, 40, H - 18, W - 80, 6, 3);
+    ctx.fill();
+    const pGrad = ctx.createLinearGradient(W - 40, 0, 40, 0);
+    pGrad.addColorStop(0, "#FDE047");
+    pGrad.addColorStop(1, "#F59E0B");
+    ctx.fillStyle = pGrad;
+    const fillW = (W - 80) * prog;
+    drawRoundRect(ctx, W - 40 - fillW, H - 18, fillW, 6, 3);
+    ctx.fill();
+
+    // Right dark-glass brand & subject pill
+    const rightTxt = [brandName || "أستاذ موشن PRO", subject].filter(Boolean).join("  •  ");
+    ctx.font = `800 18px ${fontFamily}`;
+    ctx.direction = "rtl";
+    const rw = Math.min(460, ctx.measureText(rightTxt).width + 38);
+    drawRoundRect(ctx, W - 42 - rw, H - 56, rw, 32, 16);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.7)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = "#FEF08A";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(rightTxt, W - 60, H - 40);
+
+    // Left slide counter pill
+    const leftTxt = `${idx + 1} / ${Math.max(1, totalSlides)}`;
+    const lw = Math.max(96, ctx.measureText(leftTxt).width + 34);
+    drawRoundRect(ctx, 42, H - 56, lw, 32, 16);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "center";
+    ctx.fillText(leftTxt, 42 + lw / 2, H - 40);
+  }
+  ctx.restore();
+}
+
 export async function renderStorybookSlideHD(params: {
   slide: CanvasSlide;
   idx: number;
@@ -433,10 +563,13 @@ export async function renderStorybookSlideHD(params: {
 
     // Subtle soft top atmospheric veil so title banner pops without hiding the 3D art
     const topVeil = ctx.createLinearGradient(0, 0, 0, 210);
-    topVeil.addColorStop(0, "rgba(15, 23, 42, 0.24)");
+    topVeil.addColorStop(0, "rgba(15, 23, 42, 0.28)");
     topVeil.addColorStop(1, "rgba(15, 23, 42, 0)");
     ctx.fillStyle = topVeil;
     ctx.fillRect(0, 0, W, 210);
+
+    // Volumetric golden hour sunbeams & sparkles over the 3D Pixar scene
+    drawRoyalSunbeamsAndSparkles(ctx, W, H, idx);
   } else {
     drawSunnyFallbackBackdrop(ctx, W, H, idx);
     // Always draw a crisp luxury illustrated hero vignette in the lower-left when no AI image yet
@@ -536,7 +669,8 @@ export async function renderStorybookSlideHD(params: {
       }
     );
 
-    return canvas.toDataURL("image/jpeg", 0.88);
+    drawRoyalGoldFrameAndFooter(ctx, W, H, idx, totalSlides, subject, brandName, fontFamily, false);
+    return canvas.toDataURL("image/jpeg", 0.91);
   }
 
   // === CONTENT SLIDE WOODEN TITLE BANNER ===
@@ -1123,17 +1257,26 @@ export async function renderStorybookSlideHD(params: {
         radius: 22,
       });
 
-      // Number circle on right edge
+      // 3D glossy metallic sphere medallion on right edge
       const badgeSize = Math.min(54, rowH - 24);
       const cx = rightX + rightW - badgeSize / 2 - 18;
       const cy = by + rowH / 2;
+      const rad = badgeSize / 2;
       ctx.save();
+      ctx.shadowColor = "rgba(15, 23, 42, 0.35)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+      const orbGrad = ctx.createRadialGradient(cx - rad * 0.32, cy - rad * 0.35, 3, cx, cy, rad);
+      orbGrad.addColorStop(0, "#FFFFFF");
+      orbGrad.addColorStop(0.28, col);
+      orbGrad.addColorStop(1, "#0F172A");
       ctx.beginPath();
-      ctx.arc(cx, cy, badgeSize / 2, 0, Math.PI * 2);
-      ctx.fillStyle = col;
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fillStyle = orbGrad;
       ctx.fill();
+      ctx.shadowColor = "transparent";
       ctx.lineWidth = 3;
-      ctx.strokeStyle = "#FFFFFF";
+      ctx.strokeStyle = "#FEF08A";
       ctx.stroke();
       ctx.restore();
 
@@ -1174,5 +1317,6 @@ export async function renderStorybookSlideHD(params: {
     });
   }
 
-  return canvas.toDataURL("image/jpeg", 0.88);
+  drawRoyalGoldFrameAndFooter(ctx, W, H, idx, totalSlides, subject, brandName, fontFamily, true);
+  return canvas.toDataURL("image/jpeg", 0.91);
 }
