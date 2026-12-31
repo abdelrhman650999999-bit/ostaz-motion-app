@@ -220,6 +220,7 @@ function drawAutoFitArabicText(
     align?: CanvasTextAlign;
     weight?: string;
     shadow?: boolean;
+    highlightColor?: string;
   }
 ) {
   const clean = formatScientificText(text || "").trim();
@@ -261,9 +262,27 @@ function drawAutoFitArabicText(
   const startY = y + (h - totalH) / 2 + lineHeight / 2;
   const anchorX = align === "right" ? x + w : align === "left" ? x : x + w / 2;
 
-  ctx.fillStyle = opts.color;
+  const hlColor = opts.highlightColor || "";
   for (let i = 0; i < chosenLines.length; i++) {
-    ctx.fillText(chosenLines[i], anchorX, startY + i * lineHeight);
+    const line = chosenLines[i];
+    const ly = startY + i * lineHeight;
+    if (hlColor && i === 0 && align === "right" && line.includes(":")) {
+      const colonIdx = line.indexOf(":");
+      if (colonIdx > 1 && colonIdx < 34) {
+        const lead = line.slice(0, colonIdx + 1);
+        const rest = line.slice(colonIdx + 1);
+        ctx.font = `900 ${chosenSize}px ${opts.fontFamily}`;
+        ctx.fillStyle = hlColor;
+        ctx.fillText(lead, anchorX, ly);
+        const leadW = ctx.measureText(lead).width;
+        ctx.font = `${weight} ${chosenSize}px ${opts.fontFamily}`;
+        ctx.fillStyle = opts.color;
+        ctx.fillText(rest, anchorX - leadW, ly);
+        continue;
+      }
+    }
+    ctx.fillStyle = opts.color;
+    ctx.fillText(line, anchorX, ly);
   }
   ctx.restore();
 }
@@ -362,6 +381,89 @@ function drawDesignerBackdrop(
   ctx.beginPath();
   ctx.arc(W * 0.08, H * 0.14, 210, 0, Math.PI * 2);
   ctx.stroke();
+
+  // Bespoke Signature Architectural Art per Theme
+  if (theme.id === "pharaonic") {
+    // Golden geometric heritage border strip + subtle desert pyramid horizon silhouette
+    ctx.strokeStyle = "rgba(234, 179, 8, 0.22)";
+    ctx.lineWidth = 2;
+    for (let dx = 40; dx < W - 40; dx += 48) {
+      ctx.beginPath();
+      ctx.moveTo(dx, 18);
+      ctx.lineTo(dx + 14, 10);
+      ctx.lineTo(dx + 28, 18);
+      ctx.lineTo(dx + 14, 26);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(234, 179, 8, 0.055)";
+    ctx.beginPath();
+    ctx.moveTo(40, H);
+    ctx.lineTo(220, H - 220);
+    ctx.lineTo(400, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(290, H);
+    ctx.lineTo(420, H - 150);
+    ctx.lineTo(550, H);
+    ctx.closePath();
+    ctx.fill();
+  } else if (theme.id === "cyber") {
+    // Futuristic 3D perspective neon cyber grid + hex accents
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.1)";
+    ctx.lineWidth = 1.2;
+    for (let y = H * 0.62; y < H; y += 34) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    for (let x = -200; x <= W + 200; x += 140) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + (x - W / 2) * 0.35, H * 0.62);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+  } else if (theme.id === "academic") {
+    // Subtle 8-point Andalusian geometric star lattice in bottom-left
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.12)";
+    ctx.lineWidth = 1.6;
+    const sx = 140;
+    const sy = H - 140;
+    for (let rot = 0; rot < 2; rot++) {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate((rot * Math.PI) / 4);
+      ctx.strokeRect(-72, -72, 144, 144);
+      ctx.restore();
+    }
+  } else if (theme.isLight) {
+    // Editorial Canva Pro / Kurzgesagt layered soft waves + floating capsules
+    ctx.fillStyle = `${theme.glow1}12`;
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.84);
+    ctx.bezierCurveTo(W * 0.25, H * 0.72, W * 0.55, H * 0.96, W, H * 0.78);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = `${theme.glow2}28`;
+    ctx.lineWidth = 3;
+    drawRoundRect(ctx, W - 210, 44, 130, 32, 16);
+    ctx.stroke();
+  } else {
+    // Royal Cinema architectural gold radial arcs
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.1)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(W * 0.92, H * 0.12, 260, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(W * 0.92, H * 0.12, 340, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   // Subtle modern dot grid accent in top-left corner
   ctx.fillStyle = theme.isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)";
@@ -620,13 +722,22 @@ export async function renderStorybookSlideHD(params: {
       });
     }
 
-    // Bottom author signature pill
+    // Bottom luxury info bar (Brand + Slide Count Pill)
     ctx.save();
-    ctx.font = `800 24px ${fontFamily}`;
+    ctx.font = `800 22px ${fontFamily}`;
     ctx.direction = "rtl";
+    const infoTxt = `✦  ${brandName || "أستاذ موشن PRO"}   |   ${totalSlides} شريحة تفاعلية`;
+    const iw = Math.min(620, ctx.measureText(infoTxt).width + 52);
+    drawRoundRect(ctx, coverRight - iw, H - 94, iw, 52, 26);
+    ctx.fillStyle = hasReal3D ? "rgba(15, 23, 42, 0.78)" : `${activeTheme.accent}1f`;
+    ctx.fill();
+    ctx.strokeStyle = `${activeTheme.accent}80`;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = hasReal3D ? "#FEF08A" : activeTheme.accent;
     ctx.textAlign = "right";
-    ctx.fillStyle = activeTheme.accent;
-    ctx.fillText(`✦  ${brandName || "أستاذ موشن PRO"}`, coverRight, H - 64);
+    ctx.textBaseline = "middle";
+    ctx.fillText(infoTxt, coverRight - 26, H - 68);
     ctx.restore();
 
     return canvas.toDataURL("image/jpeg", 0.92);
@@ -1406,6 +1517,7 @@ export async function renderStorybookSlideHD(params: {
           minSize: 17,
           maxLines: 4,
           color: activeTheme.ink,
+          highlightColor: col,
           align: "right",
           weight: "800",
         });
@@ -1447,6 +1559,7 @@ export async function renderStorybookSlideHD(params: {
           minSize: 17,
           maxLines: 3,
           color: activeTheme.ink,
+          highlightColor: col,
           align: "right",
           weight: "800",
         });
