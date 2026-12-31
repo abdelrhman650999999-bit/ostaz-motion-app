@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Layers,
   Presentation,
+  Mic,
   Star,
   Pencil,
   Share2,
@@ -563,6 +564,22 @@ export default function DashboardPage() {
               <span>PDF → PPTX</span>
             </Link>
             <Link
+              href="/voice-whiteboard"
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center gap-1 hover:bg-emerald-500/30 transition shrink-0 whitespace-nowrap"
+              title="تحويل صوتك إلى وايت بورد أنيميشن"
+            >
+              <Mic className="w-3.5 h-3.5 shrink-0" />
+              <span>وايت بورد بصوتك</span>
+            </Link>
+            <Link
+              href="/book-factory"
+              className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 text-xs font-black flex items-center gap-1 hover:bg-sky-500/30 transition shrink-0 whitespace-nowrap"
+              title="تحويل كتاب المدرسة إلى كتابك الشخصي"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>مصنع الكتب</span>
+            </Link>
+            <Link
               href="/roster"
               className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
               title="كشف الفصل وتقارير أولياء الأمور"
@@ -714,6 +731,62 @@ export default function DashboardPage() {
             افتح الاستوديو الآن ←
           </span>
         </Link>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <Link
+            href="/voice-whiteboard"
+            className="group relative overflow-hidden rounded-3xl border border-emerald-400/45 bg-gradient-to-l from-emerald-500/20 via-teal-500/10 to-[#111a2e] p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-emerald-300/80 transition shadow-lg"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 shrink-0 shadow">
+                <Mic className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-black text-white">
+                    وايت بورد أنيميشن بصوتك
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black">
+                    v10.0 حصري
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  سجّل شرحك بصوتك أو ارفع تسجيل صوتي ليحوله الذكاء الاصطناعي فوراً لفيديو وايت بورد بيد ترسم 16 رسمة توضيحية متزامنة بالثانية مع صوتك (بدون موسيقى).
+                </p>
+              </div>
+            </div>
+            <span className="self-start px-4 py-2 rounded-xl bg-emerald-400 group-hover:bg-emerald-300 text-slate-950 font-black text-xs transition">
+              ابدأ تسجيل شرحك الآن ←
+            </span>
+          </Link>
+
+          <Link
+            href="/book-factory"
+            className="group relative overflow-hidden rounded-3xl border border-sky-400/45 bg-gradient-to-l from-sky-500/20 via-indigo-500/10 to-[#111a2e] p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-sky-300/80 transition shadow-lg"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center text-slate-950 shrink-0 shadow">
+                <BookOpen className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-black text-white">
+                    مصنع الكتب والملازم الشخصية
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-sky-400/20 border border-sky-400/50 text-sky-200 text-[10px] font-black">
+                    v10.0 A4 PDF
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  ارفع كتاب المدرسة (حتى 500MB) ليحوله لكتابك الشخصي الفاخر بتنسيق كتب أشهر المدرسين: شرح منظم + رسومات توضيحية + تدريبات على كل جزء + بنك أسئلة للدرس والوحدة + امتحان كامل.
+                </p>
+              </div>
+            </div>
+            <span className="self-start px-4 py-2 rounded-xl bg-sky-400 group-hover:bg-sky-300 text-slate-950 font-black text-xs transition">
+              اصنع كتابك الشخصي الآن ←
+            </span>
+          </Link>
+        </div>
 
 
           </>

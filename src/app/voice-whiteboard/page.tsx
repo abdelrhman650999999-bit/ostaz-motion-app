@@ -1,0 +1,684 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Mic,
+  Square,
+  Upload,
+  Sparkles,
+  Play,
+  Pause,
+  Download,
+  Loader2,
+  Hand,
+  Subtitles,
+  RotateCcw,
+} from "lucide-react";
+import {
+  renderVoiceWhiteboardFrame,
+  SKETCH_OPTIONS,
+  VoiceWhiteboardScene,
+  WhiteboardSurface,
+} from "@/lib/whiteboardSketchEngine";
+
+export default function VoiceWhiteboardPage() {
+  const [lessonTitle, setLessonTitle] = useState("");
+  const [subject, setSubject] = useState("دراسات اجتماعية");
+  const [brandName, setBrandName] = useState("أ/ عبدالرحمن أحمد");
+  const [surface, setSurface] = useState<WhiteboardSurface>("whiteboard");
+  const [showHand, setShowHand] = useState(true);
+  const [showSubtitles, setShowSubtitles] = useState(true);
+
+  // Audio recording / upload state
+  const [recording, setRecording] = useState(false);
+  const [recSeconds, setRecSeconds] = useState(0);
+  const [audioUrl, setAudioUrl] = useState<string>("");
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [audioDuration, setAudioDuration] = useState<number>(0);
+
+  // Generation & playback state
+  const [analyzing, setAnalyzing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportPct, setExportPct] = useState(0);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  const [scenes, setScenes] = useState<VoiceWhiteboardScene[]>([]);
+  const [selectedSceneIdx, setSelectedSceneIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [currentSec, setCurrentSec] = useState(0);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const recChunksRef = useRef<Blob[]>([]);
+  const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+
+  // Draw frame whenever time/settings/scenes change
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    renderVoiceWhiteboardFrame({
+      ctx,
+      W: canvas.width,
+      H: canvas.height,
+      scenes,
+      currentSec,
+      totalDuration: audioDuration || (scenes.length ? scenes[scenes.length - 1].endSec : 1),
+      surface,
+      brandName,
+      showHand,
+      showSubtitles,
+    });
+  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles]);
+
+  // Animation loop synced strictly to the teacher's real voice audio clock
+  useEffect(() => {
+    if (!playing) {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      return;
+    }
+    const tick = () => {
+      const el = audioRef.current;
+      if (el) {
+        setCurrentSec(el.currentTime);
+        if (el.ended) {
+          setPlaying(false);
+          return;
+        }
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [playing]);
+
+  async function startRecording() {
+    setErrMsg(null);
+    setOkMsg(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+        ? "audio/mp4"
+        : "";
+      const mr = mime
+        ? new MediaRecorder(stream, { mimeType: mime })
+        : new MediaRecorder(stream);
+      recChunksRef.current = [];
+      mr.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recChunksRef.current.push(ev.data);
+      };
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(recChunksRef.current, {
+          type: mr.mimeType || "audio/webm",
+        });
+        loadAudioBlob(blob);
+      };
+      mediaRecRef.current = mr;
+      mr.start(300);
+      setRecording(true);
+      setRecSeconds(0);
+      recTimerRef.current = setInterval(() => {
+        setRecSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      setErrMsg("تعذر فتح المايكروفون — تأكد من السماح للمتصفح بالوصول للمايكروفون أو ارفع ملفاً صوتياً.");
+    }
+  }
+
+  function stopRecording() {
+    if (recTimerRef.current) clearInterval(recTimerRef.current);
+    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
+      mediaRecRef.current.stop();
+    }
+    setRecording(false);
+  }
+
+  function loadAudioBlob(blob: Blob) {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    const url = URL.createObjectURL(blob);
+    setAudioBlob(blob);
+    setAudioUrl(url);
+    setScenes([]);
+    setCurrentSec(0);
+    setPlaying(false);
+    const probe = new Audio(url);
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0) {
+        setAudioDuration(probe.duration);
+      } else {
+        setAudioDuration(Math.max(5, recSeconds));
+      }
+    };
+  }
+
+  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 3.8 * 1024 * 1024) {
+      setErrMsg("حجم الملف الصوتي كبير (الحد الأقصى 3.8MB للتحليل السريع — حوالي 3-5 دقائق بصيغة MP3/M4A/WebM).");
+      return;
+    }
+    setErrMsg(null);
+    loadAudioBlob(file);
+  }
+
+  async function handleGenerateWhiteboard() {
+    if (!audioBlob) {
+      setErrMsg("سجّل شرحك بصوتك أو ارفع ملفاً صوتياً أولاً.");
+      return;
+    }
+    setAnalyzing(true);
+    setErrMsg(null);
+    setOkMsg(null);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () =>
+          resolve(typeof reader.result === "string" ? reader.result : "");
+        reader.onerror = () => reject(new Error("تعذر قراءة الملف الصوتي."));
+        reader.readAsDataURL(audioBlob);
+      });
+
+      const dur =
+        audioRef.current &&
+        Number.isFinite(audioRef.current.duration) &&
+        audioRef.current.duration > 0
+          ? audioRef.current.duration
+          : audioDuration || Math.max(8, recSeconds);
+      setAudioDuration(dur);
+
+      const res = await fetch("/api/ai/voice-to-whiteboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          audioBase64: base64,
+          mimeType: audioBlob.type || "audio/webm",
+          durationSec: dur,
+          subject,
+          lessonTitle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "تعذر تحويل الصوت إلى وايت بورد.");
+
+      if (data.detectedTitle && !lessonTitle.trim()) {
+        setLessonTitle(data.detectedTitle);
+      }
+      setScenes(data.scenes || []);
+      setSelectedSceneIdx(0);
+      setCurrentSec(0);
+      setOkMsg(`✅ تم تحويل صوتك إلى ${data.scenes?.length || 0} مشهد وايت بورد مرسوم يدوياً ومتزامن بالثانية!`);
+    } catch (e: unknown) {
+      setErrMsg(e instanceof Error ? e.message : "حدث خطأ أثناء التحليل.");
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  function togglePlay() {
+    const el = audioRef.current;
+    if (!el || scenes.length === 0) return;
+    if (playing) {
+      el.pause();
+      setPlaying(false);
+    } else {
+      if (el.ended) el.currentTime = 0;
+      el.play().catch(() => {});
+      setPlaying(true);
+    }
+  }
+
+  async function handleExportVideo() {
+    const canvas = canvasRef.current;
+    const el = audioRef.current;
+    if (!canvas || !el || scenes.length === 0 || exporting) return;
+
+    setExporting(true);
+    setExportPct(0);
+    setErrMsg(null);
+    setOkMsg(null);
+
+    try {
+      // Connect teacher's real audio element to MediaStreamDestination (ZERO background music)
+      if (!audioCtxRef.current) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        audioCtxRef.current = new AudioCtx();
+      }
+      if (audioCtxRef.current.state === "suspended") {
+        await audioCtxRef.current.resume();
+      }
+      if (!audioSourceRef.current) {
+        audioSourceRef.current = audioCtxRef.current.createMediaElementSource(el);
+        audioDestRef.current = audioCtxRef.current.createMediaStreamDestination();
+        audioSourceRef.current.connect(audioDestRef.current);
+        audioSourceRef.current.connect(audioCtxRef.current.destination);
+      }
+
+      const canvasStream = canvas.captureStream(30);
+      const audioTracks = audioDestRef.current?.stream.getAudioTracks() || [];
+      const combined = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...audioTracks,
+      ]);
+
+      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+        ? "video/webm;codecs=vp9,opus"
+        : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+        ? "video/webm;codecs=vp8,opus"
+        : "video/webm";
+
+      const recorder = new MediaRecorder(combined, {
+        mimeType: mime,
+        videoBitsPerSecond: 3_500_000,
+      });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const totalDur = Math.max(
+        1,
+        audioDuration || scenes[scenes.length - 1].endSec
+      );
+
+      const donePromise = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+
+      el.pause();
+      el.currentTime = 0;
+      setCurrentSec(0);
+      recorder.start(250);
+      await el.play();
+      setPlaying(true);
+
+      const ctx = canvas.getContext("2d");
+      await new Promise<void>((resolve) => {
+        const pump = () => {
+          if (ctx) {
+            renderVoiceWhiteboardFrame({
+              ctx,
+              W: canvas.width,
+              H: canvas.height,
+              scenes,
+              currentSec: el.currentTime,
+              totalDuration: totalDur,
+              surface,
+              brandName,
+              showHand,
+              showSubtitles,
+            });
+          }
+          setCurrentSec(el.currentTime);
+          setExportPct(Math.min(99, Math.round((el.currentTime / totalDur) * 100)));
+          if (el.ended || el.currentTime >= totalDur - 0.05) {
+            resolve();
+            return;
+          }
+          requestAnimationFrame(pump);
+        };
+        requestAnimationFrame(pump);
+      });
+
+      el.pause();
+      setPlaying(false);
+      recorder.stop();
+      await donePromise;
+
+      const outBlob = new Blob(chunks, { type: mime });
+      const dlUrl = URL.createObjectURL(outBlob);
+      const a = document.createElement("a");
+      const safeTitle = (lessonTitle || "ostaz-whiteboard-voice")
+        .replace(/[\\/:*?"<>|]/g, "")
+        .slice(0, 40);
+      a.href = dlUrl;
+      a.download = `${safeTitle}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+      setExportPct(100);
+      setOkMsg("✅ تم تصدير فيديو الوايت بورد أنيميشن بصوتك الحقيقي بنجاح!");
+    } catch (e: unknown) {
+      setErrMsg(e instanceof Error ? e.message : "تعذر تصدير الفيديو.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const activeEditScene = scenes[selectedSceneIdx];
+
+  return (
+    <main className="min-h-screen bg-[#070b14] text-white pb-16">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-40 bg-[#0b1120]/95 backdrop-blur border-b border-[#1e2d4a] px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/dashboard"
+            className="w-9 h-9 rounded-xl bg-[#111a2e] border border-[#2a3f66] flex items-center justify-center text-slate-300 hover:text-amber-300"
+          >
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm sm:text-base font-black text-white">
+                وايت بورد أنيميشن بصوتك
+              </h1>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
+                v10.0
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              سجّل شرحك بصوتك ← رسم يدوي متزامن بالثانية (بدون موسيقى)
+            </p>
+          </div>
+        </div>
+        {scenes.length > 0 && (
+          <button
+            type="button"
+            onClick={handleExportVideo}
+            disabled={exporting}
+            className="px-3.5 py-2 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-600 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg disabled:opacity-50"
+          >
+            {exporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{exportPct}%</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                <span>تصدير الفيديو</span>
+              </>
+            )}
+          </button>
+        )}
+      </header>
+
+      <div className="max-w-4xl mx-auto px-3 sm:px-6 pt-4 flex flex-col gap-4">
+        {errMsg && (
+          <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs text-rose-200 font-bold">
+            {errMsg}
+          </div>
+        )}
+        {okMsg && (
+          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-200 font-bold">
+            {okMsg}
+          </div>
+        )}
+
+        {/* Step 1: Record or Upload Teacher Voice */}
+        <section className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 sm:p-5 flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input
+              type="text"
+              value={lessonTitle}
+              onChange={(e) => setLessonTitle(e.target.value)}
+              placeholder="عنوان الدرس (اختياري — يُستنتج تلقائياً)"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+            />
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="المادة (مثال: دراسات اجتماعية)"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+            />
+            <input
+              type="text"
+              value={brandName}
+              onChange={(e) => setBrandName(e.target.value)}
+              placeholder="اسمك على السبورة"
+              className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {!recording ? (
+              <button
+                type="button"
+                onClick={startRecording}
+                className="py-4 px-4 rounded-2xl bg-gradient-to-l from-rose-500 to-orange-500 hover:brightness-110 text-white font-black text-sm flex items-center justify-center gap-2 shadow-xl transition"
+              >
+                <Mic className="w-5 h-5" />
+                <span>🎙️ ابدأ تسجيل شرحك بصوتك</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={stopRecording}
+                className="py-4 px-4 rounded-2xl bg-rose-600 animate-pulse text-white font-black text-sm flex items-center justify-center gap-2 shadow-xl"
+              >
+                <Square className="w-5 h-5 fill-white" />
+                <span>
+                  إيقاف التسجيل ({Math.floor(recSeconds / 60)}:
+                  {String(recSeconds % 60).padStart(2, "0")})
+                </span>
+              </button>
+            )}
+
+            <label className="py-4 px-4 rounded-2xl bg-[#0b1120] border-2 border-dashed border-[#2a3f66] hover:border-amber-400 text-slate-200 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition">
+              <Upload className="w-4 h-4 text-amber-400" />
+              <span>📁 أو ارفع تسجيل صوتي جاهز (MP3 / M4A / WAV)</span>
+              <input
+                type="file"
+                accept="audio/*"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {audioUrl && (
+            <div className="bg-[#0b1120] border border-[#1e2d4a] rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3">
+              <audio
+                ref={audioRef}
+                src={audioUrl}
+                controls
+                crossOrigin="anonymous"
+                className="w-full sm:flex-1 h-10"
+              />
+              <button
+                type="button"
+                onClick={handleGenerateWhiteboard}
+                disabled={analyzing}
+                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-50 shrink-0"
+              >
+                {analyzing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>جاري سماع صوتك ورسم السبورة...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>✨ حوّل صوتي لوايت بورد أنيميشن</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Step 2: Live HD Whiteboard Animation Stage */}
+        {scenes.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <div className="rounded-3xl overflow-hidden border border-[#2a3f66] shadow-2xl bg-white relative">
+              <canvas
+                ref={canvasRef}
+                width={1280}
+                height={720}
+                className="w-full aspect-video block"
+              />
+            </div>
+
+            {/* Playback + Style Controls */}
+            <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5"
+                >
+                  {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  <span>{playing ? "إيقاف مؤقت" : "تشغيل مع صوتك"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (audioRef.current) audioRef.current.currentTime = 0;
+                    setCurrentSec(0);
+                  }}
+                  className="p-2 rounded-xl bg-[#0b1120] border border-[#2a3f66] text-slate-300"
+                  title="إعادة من البداية"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(
+                  [
+                    { id: "whiteboard", label: "سبورة بيضاء" },
+                    { id: "notebook", label: "ورقة دفتر" },
+                    { id: "chalkboard", label: "سبورة سوداء" },
+                  ] as Array<{ id: WhiteboardSurface; label: string }>
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSurface(s.id)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
+                      surface === s.id
+                        ? "bg-amber-400/20 border-amber-400 text-amber-200"
+                        : "bg-[#0b1120] border-[#1e2d4a] text-slate-400"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShowHand((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1 ${
+                    showHand
+                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                      : "bg-[#0b1120] border-[#1e2d4a] text-slate-400"
+                  }`}
+                >
+                  <Hand className="w-3.5 h-3.5" /> اليد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSubtitles((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1 ${
+                    showSubtitles
+                      ? "bg-sky-500/20 border-sky-400 text-sky-200"
+                      : "bg-[#0b1120] border-[#1e2d4a] text-slate-400"
+                  }`}
+                >
+                  <Subtitles className="w-3.5 h-3.5" /> النص
+                </button>
+              </div>
+            </div>
+
+            {/* Scene Timeline Strip */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {scenes.map((sc, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSceneIdx(idx);
+                    const t = sc.startSec + (sc.endSec - sc.startSec) * 0.72;
+                    setCurrentSec(t);
+                    if (audioRef.current) audioRef.current.currentTime = sc.startSec;
+                  }}
+                  className={`shrink-0 px-3 py-2 rounded-2xl border text-right transition max-w-[190px] ${
+                    selectedSceneIdx === idx
+                      ? "bg-amber-500/20 border-amber-400 text-white"
+                      : "bg-[#111a2e] border-[#1e2d4a] text-slate-300"
+                  }`}
+                >
+                  <div className="text-[10px] text-amber-300 font-bold">
+                    مشهد {idx + 1} ({sc.startSec.toFixed(0)}ث - {sc.endSec.toFixed(0)}ث)
+                  </div>
+                  <div className="text-xs font-black truncate">{sc.headline}</div>
+                </button>
+              ))}
+            </div>
+
+            {/* Quick Scene Customizer */}
+            {activeEditScene && (
+              <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3.5 flex flex-col gap-2.5">
+                <div className="text-xs font-black text-amber-300">
+                  تعديل المشهد #{selectedSceneIdx + 1} (اختياري)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={activeEditScene.headline}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setScenes((prev) =>
+                        prev.map((s, i) =>
+                          i === selectedSceneIdx ? { ...s, headline: val } : s
+                        )
+                      );
+                    }}
+                    placeholder="عنوان المشهد"
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    value={activeEditScene.highlightWord || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setScenes((prev) =>
+                        prev.map((s, i) =>
+                          i === selectedSceneIdx ? { ...s, highlightWord: val } : s
+                        )
+                      );
+                    }}
+                    placeholder="الكلمة المحاطة بدائرة حمراء"
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white"
+                  />
+                  <select
+                    value={activeEditScene.sketchType}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setScenes((prev) =>
+                        prev.map((s, i) =>
+                          i === selectedSceneIdx ? { ...s, sketchType: val } : s
+                        )
+                      );
+                    }}
+                    className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white"
+                  >
+                    {SKETCH_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        رسمة: {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}

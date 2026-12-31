@@ -1,0 +1,703 @@
+/**
+ * Real-Time Progressive Hand-Drawing Whiteboard Animation Engine (v127 / v10.0)
+ * 1280x720 HD, 16 custom stroke-by-stroke educational sketches, illustrated marker hand tracking,
+ * 3 board surfaces (Whiteboard, Dot-Grid Notebook, Chalkboard), zero lag on Realme 10.
+ */
+
+export interface VoiceWhiteboardScene {
+  startSec: number;
+  endSec: number;
+  headline: string;
+  keywords: string[];
+  highlightWord?: string;
+  arrowFlow?: string[];
+  sketchType: string;
+  subtitle?: string;
+}
+
+export type WhiteboardSurface = "whiteboard" | "notebook" | "chalkboard";
+
+export const SKETCH_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: "egypt_pyramids", label: "الأهرامات والتاريخ" },
+  { id: "nile_river", label: "نهر النيل والزراعة" },
+  { id: "suez_canal", label: "قناة السويس والسفن" },
+  { id: "world_globe", label: "الكرة الأرضية والجغرافيا" },
+  { id: "population_chart", label: "رسم بياني للسكان" },
+  { id: "factory_economy", label: "الصناعة والاقتصاد" },
+  { id: "plant_cell", label: "الخلية والأحياء" },
+  { id: "atom_science", label: "الذرة والعلوم" },
+  { id: "lightbulb_idea", label: "فكرة ومصباح" },
+  { id: "scale_compare", label: "ميزان المقارنة" },
+  { id: "timeline_arrow", label: "خط زمني وتاريخ" },
+  { id: "trophy_exam", label: "التفوق والامتحان" },
+  { id: "brain_mindmap", label: "خريطة ذهنية" },
+  { id: "heart_biology", label: "القلب والجسم" },
+  { id: "mountain_climate", label: "الجبال والمناخ" },
+  { id: "compass_geo", label: "البوصلة والاتجاهات" },
+];
+
+type StrokePath = {
+  points: Array<[number, number]>;
+  color?: "ink" | "accent" | "blue" | "green" | "red";
+  width?: number;
+};
+
+function circlePts(cx: number, cy: number, r: number, steps = 28): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  return pts;
+}
+
+function ellipsePts(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  rotRad = 0,
+  steps = 30
+): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const x = Math.cos(a) * rx;
+    const y = Math.sin(a) * ry;
+    pts.push([cx + x * cos - y * sin, cy + x * sin + y * cos]);
+  }
+  return pts;
+}
+
+/**
+ * Returns normalized (0..100 x 0..100) vector strokes for each of the 16 educational sketches.
+ */
+function getSketchStrokes(sketchType: string): StrokePath[] {
+  switch (sketchType) {
+    case "egypt_pyramids":
+      return [
+        { points: [[8, 82], [92, 82]], color: "ink", width: 4 },
+        { points: [[14, 82], [44, 24], [74, 82]], color: "accent", width: 5 },
+        { points: [[44, 24], [56, 82]], color: "accent", width: 3 },
+        { points: [[54, 82], [75, 42], [92, 82]], color: "ink", width: 4 },
+        { points: circlePts(80, 20, 9, 20), color: "red", width: 4 },
+        { points: [[80, 6], [80, 10]], color: "red", width: 3 },
+        { points: [[92, 20], [96, 20]], color: "red", width: 3 },
+        { points: [[66, 20], [70, 20]], color: "red", width: 3 },
+      ];
+    case "nile_river":
+      return [
+        { points: [[46, 12], [50, 32], [40, 56], [56, 88]], color: "blue", width: 6 },
+        { points: [[56, 12], [60, 32], [52, 56], [70, 88]], color: "blue", width: 6 },
+        { points: [[46, 12], [30, 22], [20, 18]], color: "blue", width: 4 },
+        { points: [[56, 12], [72, 22], [82, 18]], color: "blue", width: 4 },
+        { points: [[14, 65], [22, 46], [30, 65], [14, 65]], color: "green", width: 4 },
+        { points: [[22, 65], [22, 78]], color: "ink", width: 4 },
+        { points: [[72, 64], [80, 44], [88, 64], [72, 64]], color: "green", width: 4 },
+        { points: [[80, 64], [80, 78]], color: "ink", width: 4 },
+      ];
+    case "suez_canal":
+      return [
+        { points: [[10, 76], [28, 70], [46, 76], [64, 70], [88, 76]], color: "blue", width: 5 },
+        { points: [[16, 86], [34, 80], [52, 86], [70, 80], [88, 86]], color: "blue", width: 4 },
+        { points: [[20, 66], [82, 66], [74, 76], [28, 76], [20, 66]], color: "ink", width: 5 },
+        { points: [[30, 66], [30, 50], [48, 50], [48, 66]], color: "accent", width: 4 },
+        { points: [[50, 66], [50, 54], [66, 54], [66, 66]], color: "red", width: 4 },
+        { points: [[68, 66], [68, 42], [76, 42], [76, 66]], color: "ink", width: 4 },
+        { points: [[72, 42], [72, 26], [86, 30], [72, 35]], color: "red", width: 4 },
+      ];
+    case "world_globe":
+      return [
+        { points: circlePts(50, 46, 32, 32), color: "blue", width: 5 },
+        { points: ellipsePts(50, 46, 15, 32, 0, 26), color: "blue", width: 3 },
+        { points: [[18, 46], [82, 46]], color: "blue", width: 3 },
+        { points: [[24, 30], [76, 30]], color: "blue", width: 2.5 },
+        { points: [[24, 62], [76, 62]], color: "blue", width: 2.5 },
+        { points: [[36, 36], [48, 32], [58, 42], [52, 56], [40, 52], [36, 36]], color: "green", width: 4 },
+        { points: [[50, 78], [50, 90]], color: "ink", width: 5 },
+        { points: [[32, 90], [68, 90]], color: "ink", width: 5 },
+      ];
+    case "population_chart":
+      return [
+        { points: [[16, 18], [16, 84], [88, 84]], color: "ink", width: 5 },
+        { points: [[24, 84], [24, 62], [36, 62], [36, 84]], color: "blue", width: 4 },
+        { points: [[44, 84], [44, 46], [56, 46], [56, 84]], color: "green", width: 4 },
+        { points: [[64, 84], [64, 28], [76, 28], [76, 84]], color: "accent", width: 4 },
+        { points: [[26, 52], [48, 36], [74, 18]], color: "red", width: 4.5 },
+        { points: [[64, 18], [74, 18], [72, 28]], color: "red", width: 4.5 },
+      ];
+    case "factory_economy":
+      return [
+        { points: [[14, 84], [14, 48], [36, 58], [36, 48], [58, 58], [58, 48], [84, 48], [84, 84], [14, 84]], color: "ink", width: 4.5 },
+        { points: [[68, 48], [68, 22], [78, 22], [78, 48]], color: "ink", width: 4 },
+        { points: circlePts(73, 14, 5, 16), color: "accent", width: 3 },
+        { points: circlePts(82, 10, 4, 16), color: "accent", width: 3 },
+        { points: [[24, 68], [34, 68], [34, 78], [24, 78], [24, 68]], color: "blue", width: 3.5 },
+        { points: [[44, 68], [54, 68], [54, 78], [44, 78], [44, 68]], color: "blue", width: 3.5 },
+        { points: [[64, 68], [74, 68], [74, 78], [64, 78], [64, 68]], color: "green", width: 3.5 },
+      ];
+    case "plant_cell":
+      return [
+        { points: [[24, 18], [76, 18], [88, 50], [76, 82], [24, 82], [12, 50], [24, 18]], color: "green", width: 5 },
+        { points: [[28, 24], [72, 24], [81, 50], [72, 76], [28, 76], [19, 50], [28, 24]], color: "green", width: 2.5 },
+        { points: circlePts(36, 44, 11, 22), color: "red", width: 4 },
+        { points: circlePts(36, 44, 4, 14), color: "red", width: 3 },
+        { points: ellipsePts(60, 56, 14, 9, -0.2, 22), color: "blue", width: 4 },
+        { points: ellipsePts(58, 34, 8, 4.5, 0.3, 18), color: "accent", width: 3.5 },
+      ];
+    case "atom_science":
+      return [
+        { points: ellipsePts(50, 50, 36, 14, -0.45, 28), color: "blue", width: 3.8 },
+        { points: ellipsePts(50, 50, 36, 14, 0.45, 28), color: "green", width: 3.8 },
+        { points: ellipsePts(50, 50, 36, 14, Math.PI / 2, 28), color: "accent", width: 3.8 },
+        { points: circlePts(50, 50, 9, 20), color: "red", width: 5 },
+        { points: circlePts(78, 35, 4, 14), color: "blue", width: 4 },
+        { points: circlePts(22, 65, 4, 14), color: "green", width: 4 },
+      ];
+    case "scale_compare":
+      return [
+        { points: [[50, 18], [50, 84]], color: "ink", width: 5 },
+        { points: [[30, 84], [70, 84]], color: "ink", width: 5 },
+        { points: [[18, 32], [82, 32]], color: "accent", width: 5 },
+        { points: [[22, 32], [14, 58], [32, 58], [22, 32]], color: "blue", width: 3.8 },
+        { points: [[78, 32], [68, 58], [86, 58], [78, 32]], color: "green", width: 3.8 },
+        { points: circlePts(50, 22, 5, 16), color: "red", width: 4 },
+      ];
+    case "timeline_arrow":
+      return [
+        { points: [[12, 52], [86, 52]], color: "blue", width: 5.5 },
+        { points: [[76, 42], [88, 52], [76, 62]], color: "blue", width: 5.5 },
+        { points: circlePts(24, 52, 7, 18), color: "accent", width: 4.5 },
+        { points: circlePts(50, 52, 7, 18), color: "green", width: 4.5 },
+        { points: circlePts(70, 52, 7, 18), color: "red", width: 4.5 },
+        { points: [[24, 44], [24, 26]], color: "accent", width: 3.5 },
+        { points: [[50, 60], [50, 78]], color: "green", width: 3.5 },
+        { points: [[70, 44], [70, 26]], color: "red", width: 3.5 },
+      ];
+    case "trophy_exam":
+      return [
+        { points: [[28, 20], [72, 20], [66, 52], [50, 62], [34, 52], [28, 20]], color: "accent", width: 5 },
+        { points: [[28, 26], [16, 28], [18, 44], [32, 46]], color: "accent", width: 4 },
+        { points: [[72, 26], [84, 28], [82, 44], [68, 46]], color: "accent", width: 4 },
+        { points: [[50, 62], [50, 78]], color: "ink", width: 5 },
+        { points: [[32, 78], [68, 78], [72, 88], [28, 88], [32, 78]], color: "ink", width: 4.5 },
+        { points: [[44, 38], [49, 44], [59, 31]], color: "green", width: 4.5 },
+      ];
+    case "brain_mindmap":
+      return [
+        { points: circlePts(50, 50, 14, 24), color: "accent", width: 5 },
+        { points: [[36, 44], [20, 28]], color: "blue", width: 3.5 },
+        { points: circlePts(16, 24, 8, 16), color: "blue", width: 3.8 },
+        { points: [[64, 44], [80, 28]], color: "green", width: 3.5 },
+        { points: circlePts(84, 24, 8, 16), color: "green", width: 3.8 },
+        { points: [[36, 56], [20, 72]], color: "red", width: 3.5 },
+        { points: circlePts(16, 76, 8, 16), color: "red", width: 3.8 },
+        { points: [[64, 56], [80, 72]], color: "ink", width: 3.5 },
+        { points: circlePts(84, 76, 8, 16), color: "ink", width: 3.8 },
+      ];
+    case "heart_biology":
+      return [
+        {
+          points: [
+            [50, 82], [22, 54], [18, 36], [28, 22], [42, 24], [50, 34],
+            [58, 24], [72, 22], [82, 36], [78, 54], [50, 82],
+          ],
+          color: "red",
+          width: 5.5,
+        },
+        { points: [[16, 52], [34, 52], [42, 38], [50, 64], [58, 46], [66, 52], [84, 52]], color: "blue", width: 4 },
+      ];
+    case "mountain_climate":
+      return [
+        { points: [[10, 82], [38, 28], [64, 82]], color: "ink", width: 5 },
+        { points: [[46, 82], [68, 40], [90, 82]], color: "ink", width: 4.5 },
+        { points: [[31, 41], [38, 28], [45, 41], [38, 38], [31, 41]], color: "blue", width: 3.5 },
+        { points: circlePts(74, 22, 9, 20), color: "accent", width: 4 },
+        { points: [[16, 28], [26, 22], [36, 28], [16, 28]], color: "blue", width: 3.5 },
+      ];
+    case "compass_geo":
+      return [
+        { points: circlePts(50, 50, 34, 32), color: "ink", width: 4.5 },
+        { points: [[50, 16], [58, 50], [50, 84], [42, 50], [50, 16]], color: "red", width: 4 },
+        { points: [[16, 50], [50, 42], [84, 50], [50, 58], [16, 50]], color: "blue", width: 4 },
+        { points: circlePts(50, 50, 5, 16), color: "accent", width: 4 },
+      ];
+    case "lightbulb_idea":
+    default:
+      return [
+        { points: circlePts(50, 40, 22, 28), color: "accent", width: 5 },
+        { points: [[38, 58], [40, 74], [60, 74], [62, 58]], color: "ink", width: 4.5 },
+        { points: [[42, 82], [58, 82]], color: "ink", width: 5 },
+        { points: [[50, 8], [50, 14]], color: "red", width: 4 },
+        { points: [[20, 40], [26, 40]], color: "red", width: 4 },
+        { points: [[74, 40], [80, 40]], color: "red", width: 4 },
+        { points: [[28, 18], [33, 23]], color: "red", width: 4 },
+        { points: [[72, 18], [67, 23]], color: "red", width: 4 },
+      ];
+  }
+}
+
+/**
+ * Draws a crisp, illustrated hand holding a whiteboard marker pen at (tipX, tipY).
+ */
+function drawMarkerHand(
+  ctx: CanvasRenderingContext2D,
+  tipX: number,
+  tipY: number,
+  markerColor: string
+) {
+  ctx.save();
+  ctx.translate(tipX, tipY);
+
+  // Marker nib & barrel angled down-right
+  ctx.rotate(-0.55);
+
+  // Nib tip
+  ctx.fillStyle = markerColor;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(10, -5);
+  ctx.lineTo(10, 5);
+  ctx.closePath();
+  ctx.fill();
+
+  // White marker body
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "#1E293B";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(10, -9, 78, 18, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Color band on marker
+  ctx.fillStyle = markerColor;
+  ctx.fillRect(22, -8, 18, 16);
+
+  // Stylized artist hand gripping the marker
+  ctx.fillStyle = "#F5CBA7";
+  ctx.strokeStyle = "#7E5109";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(54, 16, 26, 17, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Thumb wrapping over barrel
+  ctx.beginPath();
+  ctx.ellipse(42, -5, 13, 8, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Sleeve cuff
+  ctx.fillStyle = "#1E3A8A";
+  ctx.beginPath();
+  ctx.roundRect(72, 6, 46, 32, 8);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawProgressivePolyline(
+  ctx: CanvasRenderingContext2D,
+  pts: Array<[number, number]>,
+  progress: number
+): [number, number] | null {
+  if (pts.length < 2 || progress <= 0) return null;
+  const clamped = Math.min(1, progress);
+  const segLengths: number[] = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    segLengths.push(d);
+    total += d;
+  }
+  if (total <= 0) return pts[0];
+
+  const target = total * clamped;
+  let acc = 0;
+  let tip: [number, number] = pts[0];
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 0; i < segLengths.length; i++) {
+    const seg = segLengths[i];
+    if (acc + seg <= target) {
+      ctx.lineTo(pts[i + 1][0], pts[i + 1][1]);
+      tip = pts[i + 1];
+      acc += seg;
+    } else {
+      const t = seg > 0 ? (target - acc) / seg : 0;
+      const nx = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t;
+      const ny = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t;
+      ctx.lineTo(nx, ny);
+      tip = [nx, ny];
+      break;
+    }
+  }
+  ctx.stroke();
+  return tip;
+}
+
+/**
+ * Renders ONE frame of the Voice-Synced Whiteboard Animation at `currentSec`.
+ */
+export function renderVoiceWhiteboardFrame(params: {
+  ctx: CanvasRenderingContext2D;
+  W: number;
+  H: number;
+  scenes: VoiceWhiteboardScene[];
+  currentSec: number;
+  totalDuration: number;
+  surface: WhiteboardSurface;
+  brandName: string;
+  showHand: boolean;
+  showSubtitles: boolean;
+}) {
+  const {
+    ctx,
+    W,
+    H,
+    scenes,
+    currentSec,
+    totalDuration,
+    surface,
+    brandName,
+    showHand,
+    showSubtitles,
+  } = params;
+
+  const isDark = surface === "chalkboard";
+  const palette = isDark
+    ? {
+        bg: "#121C24",
+        ink: "#F8FAFC",
+        sub: "#CBD5E1",
+        accent: "#FBBF24",
+        blue: "#38BDF8",
+        green: "#34D399",
+        red: "#FB7185",
+        card: "rgba(255,255,255,0.06)",
+        border: "rgba(255,255,255,0.16)",
+      }
+    : {
+        bg: surface === "notebook" ? "#FFFCF5" : "#FFFFFF",
+        ink: "#0F172A",
+        sub: "#475569",
+        accent: "#D97706",
+        blue: "#1D4ED8",
+        green: "#059669",
+        red: "#DC2626",
+        card: "rgba(15, 23, 42, 0.03)",
+        border: "rgba(15, 23, 42, 0.14)",
+      };
+
+  // 1. Board Background
+  ctx.save();
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  if (surface === "notebook") {
+    ctx.fillStyle = "rgba(148, 163, 184, 0.28)";
+    for (let x = 28; x < W; x += 32) {
+      for (let y = 28; y < H; y += 32) {
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Red notebook margin line on right (RTL)
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(W - 44, 0);
+    ctx.lineTo(W - 44, H);
+    ctx.stroke();
+  } else if (surface === "whiteboard") {
+    // Subtle whiteboard aluminum frame border
+    ctx.strokeStyle = "#E2E8F0";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, W - 10, H - 10);
+  } else {
+    // Subtle chalk dust gradient
+    const g = ctx.createRadialGradient(W * 0.5, H * 0.45, 60, W * 0.5, H * 0.5, W * 0.7);
+    g.addColorStop(0, "rgba(255,255,255,0.05)");
+    g.addColorStop(1, "rgba(0,0,0,0.22)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  if (scenes.length === 0) {
+    ctx.fillStyle = palette.ink;
+    ctx.font = "800 34px Cairo, Tajawal, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("سجّل شرحك بصوتك لتحويله إلى وايت بورد أنيميشن", W / 2, H / 2);
+    ctx.restore();
+    return;
+  }
+
+  // Find active scene
+  let sceneIdx = scenes.findIndex(
+    (s) => currentSec >= s.startSec && currentSec < s.endSec
+  );
+  if (sceneIdx === -1) {
+    sceneIdx = currentSec >= scenes[scenes.length - 1].endSec ? scenes.length - 1 : 0;
+  }
+  const scene = scenes[sceneIdx];
+  const sceneDur = Math.max(0.8, scene.endSec - scene.startSec);
+  const p = Math.max(0, Math.min(1, (currentSec - scene.startSec) / sceneDur));
+
+  let activePen: { x: number; y: number; color: string } | null = null;
+
+  // 2. Top Brand & Scene Counter
+  ctx.fillStyle = palette.sub;
+  ctx.font = "700 18px Cairo, Tajawal, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${sceneIdx + 1} / ${scenes.length}`, 36, 36);
+  ctx.textAlign = "right";
+  ctx.fillStyle = palette.blue;
+  ctx.fillText(`✍️ ${brandName || "أستاذ موشن PRO"}`, W - 64, 36);
+
+  // 3. Progressive Headline (0.0 -> 0.18)
+  const titleP = Math.min(1, p / 0.18);
+  const fullTitle = scene.headline || "";
+  const visTitleLen = Math.max(1, Math.ceil(fullTitle.length * titleP));
+  const visTitle = fullTitle.slice(0, visTitleLen);
+
+  ctx.save();
+  ctx.direction = "rtl";
+  ctx.font = "900 44px Cairo, Tajawal, sans-serif";
+  ctx.fillStyle = palette.ink;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  const titleX = W - 70;
+  const titleY = 66;
+  ctx.fillText(visTitle, titleX, titleY);
+
+  // Hand-drawn wavy marker underline under headline
+  const titleW = Math.min(720, ctx.measureText(fullTitle).width + 20);
+  const lineP = Math.min(1, Math.max(0, (p - 0.1) / 0.12));
+  if (lineP > 0) {
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    const tip = drawProgressivePolyline(
+      ctx,
+      [
+        [titleX, titleY + 58],
+        [titleX - titleW * 0.5, titleY + 62],
+        [titleX - titleW, titleY + 57],
+      ],
+      lineP
+    );
+    if (tip && lineP < 1) activePen = { x: tip[0], y: tip[1], color: palette.accent };
+  }
+  ctx.restore();
+
+  // 4. LEFT SIDE: Progressive Hand-Drawn Educational Sketch (0.14 -> 0.58)
+  const sketchBoxX = 56;
+  const sketchBoxY = 148;
+  const sketchSize = 370;
+
+  ctx.save();
+  ctx.fillStyle = palette.card;
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(sketchBoxX, sketchBoxY, sketchSize, sketchSize, 26);
+  ctx.fill();
+  ctx.stroke();
+
+  const strokes = getSketchStrokes(scene.sketchType);
+  const sketchP = Math.max(0, Math.min(1, (p - 0.14) / 0.44));
+  const totalStrokes = strokes.length;
+
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (let i = 0; i < totalStrokes; i++) {
+    const sStart = i / totalStrokes;
+    const sEnd = (i + 1) / totalStrokes;
+    const sp = Math.max(0, Math.min(1, (sketchP - sStart) / Math.max(0.001, sEnd - sStart)));
+    if (sp <= 0) continue;
+
+    const st = strokes[i];
+    const col =
+      st.color === "accent"
+        ? palette.accent
+        : st.color === "blue"
+        ? palette.blue
+        : st.color === "green"
+        ? palette.green
+        : st.color === "red"
+        ? palette.red
+        : palette.ink;
+
+    ctx.strokeStyle = col;
+    ctx.lineWidth = st.width || 4;
+    const mapped = st.points.map(
+      ([nx, ny]): [number, number] => [
+        sketchBoxX + 26 + (nx / 100) * (sketchSize - 52),
+        sketchBoxY + 26 + (ny / 100) * (sketchSize - 52),
+      ]
+    );
+    const tip = drawProgressivePolyline(ctx, mapped, sp);
+    if (tip && sp < 1) {
+      activePen = { x: tip[0], y: tip[1], color: col };
+    }
+  }
+  ctx.restore();
+
+  // 5. RIGHT SIDE: Progressive Arabic Bullet Points (0.28 -> 0.78)
+  const kws = scene.keywords || [];
+  const rightX = W - 74;
+  const kwAreaW = W - sketchSize - 175;
+  const startY = 165;
+  const rowGap = kws.length >= 4 ? 76 : 92;
+
+  ctx.save();
+  ctx.direction = "rtl";
+  for (let i = 0; i < kws.length; i++) {
+    const bStart = 0.28 + (i / Math.max(1, kws.length)) * 0.45;
+    const bP = Math.max(0, Math.min(1, (p - bStart) / 0.14));
+    if (bP <= 0) continue;
+
+    const y = startY + i * rowGap;
+    const kwText = kws[i];
+    const visChars = Math.max(1, Math.ceil(kwText.length * bP));
+    const shown = kwText.slice(0, visChars);
+
+    // Hand-drawn bullet marker circle
+    ctx.fillStyle = i % 2 === 0 ? palette.blue : palette.green;
+    ctx.beginPath();
+    ctx.arc(rightX - 14, y + 18, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "900 15px Cairo, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), rightX - 14, y + 18);
+
+    // Progressive text
+    ctx.font = "800 28px Cairo, Tajawal, sans-serif";
+    ctx.fillStyle = palette.ink;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    ctx.fillText(shown, rightX - 38, y + 2, kwAreaW - 44);
+
+    if (bP < 1) {
+      const tw = Math.min(kwAreaW - 44, ctx.measureText(shown).width);
+      activePen = {
+        x: rightX - 38 - tw,
+        y: y + 22,
+        color: palette.ink,
+      };
+    }
+  }
+  ctx.restore();
+
+  // 6. Hand-Drawn Red/Gold Highlight Callout Pill (0.72 -> 0.88)
+  if (scene.highlightWord) {
+    const hP = Math.max(0, Math.min(1, (p - 0.7) / 0.16));
+    if (hP > 0) {
+      const hx = rightX - 180;
+      const hy = startY + Math.max(2, kws.length) * rowGap + 24;
+      ctx.save();
+      ctx.font = "900 28px Cairo, Tajawal, sans-serif";
+      const hw = Math.min(340, ctx.measureText(scene.highlightWord).width + 58);
+      const ovalPts = ellipsePts(hx, hy, hw / 2, 32, -0.03, 28);
+      ctx.strokeStyle = palette.red;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = "round";
+      const tip = drawProgressivePolyline(ctx, ovalPts, hP);
+      if (tip && hP < 1) activePen = { x: tip[0], y: tip[1], color: palette.red };
+
+      ctx.globalAlpha = Math.min(1, hP * 1.4);
+      ctx.fillStyle = palette.red;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`★ ${scene.highlightWord}`, hx, hy);
+      ctx.restore();
+    }
+  }
+
+  // 7. Progressive Hand-Drawn Arrow Flow (optional, bottom-left under sketch or bottom-right)
+  const flow = scene.arrowFlow || [];
+  if (flow.length >= 2) {
+    const fP = Math.max(0, Math.min(1, (p - 0.62) / 0.24));
+    if (fP > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, fP * 1.4);
+      const fy = H - 134;
+      const boxW = 190;
+      const gap = 42;
+      const totalW = flow.length * boxW + (flow.length - 1) * gap;
+      const startX = W - 74 - totalW;
+      for (let i = 0; i < flow.length; i++) {
+        // RTL order: flow[0] on right
+        const bx = startX + (flow.length - 1 - i) * (boxW + gap);
+        ctx.fillStyle = isDark ? "rgba(56,189,248,0.16)" : "#EFF6FF";
+        ctx.strokeStyle = palette.blue;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(bx, fy, boxW, 44, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = palette.ink;
+        ctx.font = "800 18px Cairo, Tajawal, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(flow[i], bx + boxW / 2, fy + 22, boxW - 18);
+
+        if (i < flow.length - 1) {
+          const ax1 = bx - 6;
+          const ax2 = bx - gap + 6;
+          ctx.strokeStyle = palette.accent;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(ax1, fy + 22);
+          ctx.lineTo(ax2, fy + 22);
+          ctx.lineTo(ax2 + 9, fy + 15);
+          ctx.moveTo(ax2, fy + 22);
+          ctx.lineTo(ax2 + 9, fy + 29);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // 8. Live Synchronized Arabic Subtitle Bar
+  if (showSubtitles && scene.subtitle) {
+    ctx.save();
+    const barH = 54;
+    const barY = H - barH - 18;
+    ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.88)" : "rgba(15, 23, 42, 0.86)";
+    ctx.beginPath();
+    ctx.roundRect(70, barY, W - 140, barH, 16);
+    ctx.fill();
+    ctx.fillStyle = "#FEF08A";
+    ctx.font = "800 22px Cairo, Tajawal, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.direction = "rtl";
+    ctx.fillText(scene.subtitle, W / 2, barY + barH / 2, W - 180);
+    ctx.restore();
+  }
+
+  // 9. Bottom Timeline Progress Hairline
+  const globalP = totalDuration > 0 ? Math.min(1, currentSec / totalDuration) : 0;
+  ctx.fillStyle = palette.accent;
+  ctx.fillRect(0, H - 6, W * globalP, 6);
+
+  // 10. Illustrated Drawing Hand Tracking Active Pen Tip
+  if (showHand && activePen) {
+    drawMarkerHand(ctx, activePen.x, activePen.y, activePen.color);
+  }
+
+  ctx.restore();
+}
