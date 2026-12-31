@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --font-cairo: "Cairo", sans-serif;
   --font-tajawal: "Tajawal", sans-serif;
   --font-amiri: "Amiri", serif;
@@ -34,6 +35,17 @@ body {
   font-family: var(--font-cairo);
   -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
+}
+
+/* Keep dark inputs dark even when mobile browsers autofill phone/name fields */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: #f8fafc !important;
+  -webkit-box-shadow: 0 0 0px 1000px #0b1120 inset !important;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 .font-cairo {

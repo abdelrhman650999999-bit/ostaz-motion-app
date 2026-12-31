@@ -8,50 +8,154 @@ const CANDIDATE_MODELS = [
   "gemini-3.5-flash",
 ];
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractBalancedJson(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+  try {
+    const direct = JSON.parse(cleaned);
+    if (direct && typeof direct === "object") return direct;
+  } catch {
+    // Fallback: slice outermost { ... }
+  }
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first >= 0 && last > first) {
+    try {
+      const sliced = JSON.parse(cleaned.slice(first, last + 1));
+      if (sliced && typeof sliced === "object") return sliced;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 async function callGeminiJSON(
   apiKey: string,
   parts: Array<Record<string, unknown>>,
-  temperature = 0.4
+  opts: { temperature?: number; maxOutputTokens?: number } = {}
 ): Promise<{ parsed: Record<string, unknown>; model: string }> {
-  let lastErr = "تعذر الاتصال بمحرك تأليف الكتاب.";
-  for (const model of CANDIDATE_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: {
-              temperature,
-              responseMimeType: "application/json",
-              maxOutputTokens: 32768,
-            },
-          }),
+  const temperature = opts.temperature ?? 0.35;
+  const maxOutputTokens = opts.maxOutputTokens ?? 10240;
+  const startTime = Date.now();
+  let lastErr = "تعذر الاتصال بمحرك تأليف الكتاب حالياً.";
+  let sawHighDemand = false;
+
+  // Up to 2 passes across models within a 48s safety budget (prevents Vercel 60s 504 timeout)
+  for (let pass = 0; pass < 2; pass++) {
+    for (const model of CANDIDATE_MODELS) {
+      const elapsed = Date.now() - startTime;
+      if (elapsed > 46000) break;
+      const perAttemptMs = Math.min(22000, Math.max(9000, 48000 - elapsed));
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), perAttemptMs);
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: {
+                temperature,
+                responseMimeType: "application/json",
+                maxOutputTokens,
+              },
+            }),
+          }
+        );
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const msg = String(errJson?.error?.message || `HTTP ${res.status}`);
+          if (
+            res.status === 503 ||
+            res.status === 429 ||
+            /high demand|overloaded|quota|rate|unavailable/i.test(msg)
+          ) {
+            sawHighDemand = true;
+          }
+          lastErr = msg;
+          await sleep(650);
+          continue;
         }
-      );
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        lastErr = errJson?.error?.message || `HTTP ${res.status} (${model})`;
-        continue;
+
+        const data = await res.json();
+        const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+        const parsed = extractBalancedJson(rawText);
+        if (parsed) {
+          return { parsed, model };
+        }
+        lastErr = "استجابة غير مكتملة من الذكاء الاصطناعي — جاري المحاولة بمحرك آخر.";
+      } catch (e: unknown) {
+        if (e instanceof Error && e.name === "AbortError") {
+          lastErr = "استغرق النموذج وقتاً أطول من المتوقع — جاري التبديل لمحرك أسرع.";
+          sawHighDemand = true;
+        } else {
+          lastErr = e instanceof Error ? e.message : lastErr;
+        }
+      } finally {
+        clearTimeout(timer);
       }
-      const data = await res.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      const cleaned = rawText
-        .replace(/^```json\s*/i, "")
-        .replace(/```\s*$/, "")
-        .trim();
-      const parsed = JSON.parse(cleaned);
-      if (parsed && typeof parsed === "object") {
-        return { parsed, model };
-      }
-    } catch (e: unknown) {
-      lastErr = e instanceof Error ? e.message : lastErr;
-      continue;
+    }
+
+    if (Date.now() - startTime < 35000 && sawHighDemand) {
+      await sleep(1400);
+    } else {
+      break;
     }
   }
-  throw new Error(lastErr);
+
+  const err = new Error(
+    sawHighDemand
+      ? "محركات الذكاء الاصطناعي عليها ضغط لحظي الآن — اضغط إعادة المحاولة أو انتظر ثوانٍ قليلة."
+      : lastErr
+  ) as Error & { statusCode?: number; retryable?: boolean };
+  err.statusCode = sawHighDemand ? 503 : 500;
+  err.retryable = sawHighDemand;
+  throw err;
+}
+
+function buildInputParts(
+  prompt: string,
+  sourceText: string,
+  pageImages: string[],
+  maxImages = 6
+): Array<Record<string, unknown>> {
+  const parts: Array<Record<string, unknown>> = [];
+  const textBlock =
+    typeof sourceText === "string" && sourceText.trim().length > 0
+      ? `\n\nالنص المستخرج من كتاب المدرسة:\n${sourceText.trim().slice(0, 38000)}`
+      : "";
+  parts.push({ text: `${prompt}${textBlock}` });
+
+  const validImages = Array.isArray(pageImages)
+    ? pageImages
+        .filter((x): x is string => typeof x === "string" && x.length > 100)
+        .slice(0, maxImages)
+    : [];
+
+  for (const img of validImages) {
+    const cleanImg = img.includes(",") ? img.split(",")[1] : img;
+    parts.push({
+      inline_data: {
+        mime_type: "image/jpeg",
+        data: cleanImg,
+      },
+    });
+  }
+  return parts;
 }
 
 export async function POST(req: Request) {
@@ -64,242 +168,218 @@ export async function POST(req: Request) {
       );
     }
 
-    // Mode 0A: Binary Chunk Upload (2MB chunks -> Gemini Files API, supports up to 500MB textbooks)
-    const contentType = req.headers.get("content-type") || "";
-    if (contentType.includes("application/octet-stream")) {
-      const uploadUrl = req.headers.get("x-upload-url") || "";
-      const offset = Number(req.headers.get("x-chunk-offset") || "0");
-      const isFinal = req.headers.get("x-chunk-final") === "1";
-      if (!uploadUrl || !uploadUrl.startsWith("https://generativelanguage.googleapis.com/")) {
-        return NextResponse.json({ error: "رابط الرفع غير صالح." }, { status: 400 });
-      }
-      const buf = await req.arrayBuffer();
-      const upRes = await fetch(uploadUrl, {
-        method: "POST",
-        headers: {
-          "Content-Length": String(buf.byteLength),
-          "X-Goog-Upload-Offset": String(offset),
-          "X-Goog-Upload-Command": isFinal ? "upload, finalize" : "upload",
-        },
-        body: buf,
-      });
-      if (!upRes.ok) {
-        const errTxt = await upRes.text().catch(() => "");
-        return NextResponse.json(
-          { error: `فشل رفع جزء من الكتاب (${upRes.status}): ${errTxt.slice(0, 140)}` },
-          { status: 500 }
-        );
-      }
-      if (isFinal) {
-        const finJson = await upRes.json().catch(() => ({}));
-        const fileObj = finJson?.file || finJson;
-        if (!fileObj?.uri) {
-          return NextResponse.json(
-            { error: "لم يتم استلام رابط الكتاب من Gemini." },
-            { status: 500 }
-          );
-        }
-        return NextResponse.json({
-          ok: true,
-          fileUri: String(fileObj.uri),
-          state: String(fileObj.state || "ACTIVE"),
-        });
-      }
-      return NextResponse.json({ ok: true });
-    }
-
     const body = await req.json();
-    const action = String(body?.action || "generate");
+    const action = String(body?.action || "outline");
 
-    // Mode 0B: Start Resumable Upload Session
-    if (action === "init_upload") {
-      const fileName = String(body?.fileName || "textbook.pdf");
-      const fileSize = Number(body?.fileSize || 0);
-      if (!fileSize || fileSize > 500 * 1024 * 1024) {
-        return NextResponse.json(
-          { error: "حجم الكتاب غير صالح أو يتجاوز 500MB." },
-          { status: 400 }
-        );
-      }
-      const startRes = await fetch(
-        "https://generativelanguage.googleapis.com/upload/v1beta/files",
-        {
-          method: "POST",
-          headers: {
-            "x-goog-api-key": apiKey,
-            "X-Goog-Upload-Protocol": "resumable",
-            "X-Goog-Upload-Command": "start",
-            "X-Goog-Upload-Header-Content-Length": String(fileSize),
-            "X-Goog-Upload-Header-Content-Type": "application/pdf",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ file: { display_name: fileName } }),
-        }
-      );
-      if (!startRes.ok) {
-        return NextResponse.json(
-          { error: `فشل بدء رفع الكتاب (${startRes.status}).` },
-          { status: 500 }
-        );
-      }
-      const uploadUrl = startRes.headers.get("x-goog-upload-url") || "";
-      if (!uploadUrl) {
-        return NextResponse.json({ error: "تعذر الحصول على رابط الرفع." }, { status: 500 });
-      }
-      return NextResponse.json({ uploadUrl });
-    }
-
-    // Mode 1: Generate Full Commercial Teacher Masterbook JSON
     const {
-      fileUri = "",
       sourceText = "",
       pageImages = [],
-      bookTitle = "كتاب التفوق الشخصي",
-      seriesName = "سلسلة الملك التعليمية",
+      bookTitle = "الموسوعة الشاملة — الشرح والتدريبات والامتحانات",
+      seriesName = "سلسلة الملك في الدراسات الاجتماعية",
       teacherName = "أ/ عبدالرحمن أحمد",
       subject = "دراسات اجتماعية",
-      grade = "الثالث الإعدادي",
+      grade = "الصف الثالث الإعدادي",
       pageRange = "",
       lessonCount = 2,
     } = body;
 
-    const validPageImages: string[] = Array.isArray(pageImages)
-      ? pageImages
-          .filter((x): x is string => typeof x === "string" && x.length > 100)
-          .slice(0, 12)
-      : [];
-
-    if (
-      !fileUri &&
-      validPageImages.length === 0 &&
-      (!sourceText || String(sourceText).trim().length < 25)
-    ) {
-      return NextResponse.json(
-        { error: "ارفع ملف كتاب المدرسة PDF أو الصق نص الدرس أولاً." },
-        { status: 400 }
-      );
-    }
-
     const safeLessons = Math.max(1, Math.min(4, Number(lessonCount) || 2));
     const rangeNote = pageRange
-      ? `ركّز بدقة تامة على الصفحات / الوحدة المحددة: (${pageRange}) من الكتاب المرفق.`
-      : "استخرج أهم الدروس والأفكار من المحتوى المرفق وحوّلها لكتاب شرح خارجي شامل.";
+      ? `النطاق المطلوب من المدرس: (${pageRange}).`
+      : "استخرج أهم الدروس والأفكار التعليمية من الصفحات المرفقة.";
 
-    const masterPrompt = `أنت خبير تأليف الكتب التعليمية الخارجية الأشهر في مصر والوطن العربي (بمستوى جودة كتب الامتحان والأضواء وكتب أشهر المدرسين).
-المطلوب: تحويل محتوى كتاب المدرسة المرفق إلى كتاب شخصي فاخر باسم (${seriesName} — ${teacherName}) لمادة (${subject} - ${grade}).
+    // =========================================================================
+    // STAGE 1: FAST OUTLINE (~8-12s) — Extracts Unit Title + Lesson Plan
+    // =========================================================================
+    if (action === "outline") {
+      if (
+        (!Array.isArray(pageImages) || pageImages.length === 0) &&
+        (!sourceText || String(sourceText).trim().length < 25)
+      ) {
+        return NextResponse.json(
+          { error: "ارفع ملف كتاب المدرسة PDF أو الصق نص الدرس أولاً." },
+          { status: 400 }
+        );
+      }
+
+      const outlinePrompt = `أنت خبير تأليف الكتب التعليمية الخارجية الأشهر في مصر (${seriesName} — ${teacherName}) لمادة (${subject} - ${grade}).
 ${rangeNote}
+المطلوب في هذه المرحلة السريعة فقط: قراءة المحتوى المرفق واستخراج هيكل الكتاب بدقة في (${safeLessons}) دروس متكاملة.
 
-قواعد صارمة للجودة والتنظيم:
-1. نظّم المحتوى في (${safeLessons}) دروس متكاملة، وقسّم كل درس إلى 3 أجزاء (sections) واضحة ومتدرجة.
-2. في كل جزء (section) قدّم:
-   - شرحاً منظماً جداً في نقاط قصيرة سهلة الحفظ (explanation: 3-5 نقاط).
-   - أهم المصطلحات والتعريفات (keyTerms: مصطلح + تعريف).
-   - قاعدة ذهبية / مفتاح امتحان (goldenRule).
-   - جدول مقارنة منظم عند وجود مقارنة (compareTable: headers + rows، أو null لو غير مناسب).
-   - رسمة توضيحية معبرة للفكرة (diagramType واحد فقط من: "geo_map", "history_timeline", "economy_cycle", "population_bars", "science_process", "concept_tree", "compare_scale") + diagramCaption + diagramNodes (3-4 عناصر قصيرة توضح الرسمة).
-   - **تدريب فوري غني على هذا الجزء** (partDrill: 4 أسئلة متنوعة: اختر، صح أم خطأ، أكمل، بم تفسر/علل — مع الإجابة النموذجية).
-3. في نهاية كل درس، قدّم **بنك أسئلة شامل وكثير على الدرس** (lessonBank):
-   - 6 أسئلة اختيار من متعدد (mcq) بـ 4 اختيارات لكل سؤال + الإجابة.
-   - 5 أسئلة صح أم خطأ مع التصويب (trueFalse).
-   - 5 أسئلة مقالية (بم تفسر / ما النتائج المترتبة على / دلل تاريخياً أو جغرافياً / ماذا يحدث لو) مع الإجابة النموذجية (essay).
-   - 2 سؤال مقارنة (compareQs).
-4. في نهاية الكتاب/الوحدة، قدّم:
-   - **بنك أسئلة شامل على الوحدة** (unitBank: 6 أسئلة مستويات عليا وتكات امتحانات مع الإجابات).
-   - **نموذج امتحان كامل على الوحدة بالدرجات** (unitExam: 4 أسئلة رئيسية، الدرجة الكلية 20 درجة، الزمن 45 دقيقة، مع نموذج الإجابة النموذجية).
-
-أعد JSON فقط بهذا الهيكل الدقيق (بالعربية الفصحى التعليمية السلسة):
+أعد JSON فقط بهذا الهيكل:
 {
   "bookTitle": "${bookTitle}",
-  "unitTitle": "عنوان الوحدة المستخرج من الكتاب",
-  "introMessage": "كلمة ترحيب وتحفيز قصيرة من المدرس للطلاب (سطرين)",
+  "unitTitle": "عنوان الوحدة المستخرج بدقة من الكتاب",
+  "introMessage": "كلمة تحفيزية أنيقة من ${teacherName} للطلاب في سطرين",
   "lessons": [
     {
       "lessonNumber": "الدرس الأول",
-      "lessonTitle": "عنوان الدرس",
-      "objectives": ["هدف 1", "هدف 2", "هدف 3"],
-      "sections": [
-        {
-          "sectionTitle": "أولاً: عنوان الجزء",
-          "explanation": ["نقطة شرح 1: تفصيل واضح", "نقطة شرح 2: تفصيل واضح"],
-          "keyTerms": [{ "term": "المصطلح", "definition": "التعريف الدقيق" }],
-          "goldenRule": "تذكر في الامتحان: قاعدة ذهبية مختصرة",
-          "compareTable": { "headers": ["وجه المقارنة", "العنصر الأول", "العنصر الثاني"], "rows": [["الخصائص", "...", "..."]] },
-          "diagramType": "concept_tree",
-          "diagramCaption": "عنوان الرسمة التوضيحية",
-          "diagramNodes": ["عنصر 1", "عنصر 2", "عنصر 3"],
-          "partDrill": [
-            { "type": "اختر", "q": "نص السؤال...", "options": ["أ", "ب", "ج", "د"], "answer": "الإجابة الصحيحة" },
-            { "type": "صح أم خطأ", "q": "نص العبارة...", "answer": "صح / خطأ (مع التصويب)" },
-            { "type": "أكمل", "q": "نص السؤال .........", "answer": "الكلمة الناقصة" },
-            { "type": "بم تفسر", "q": "نص السؤال...", "answer": "الإجابة النموذجية المختصرة" }
-          ]
-        }
-      ],
-      "lessonBank": {
-        "mcq": [{ "q": "...", "options": ["...", "...", "...", "..."], "answer": "..." }],
-        "trueFalse": [{ "q": "...", "answer": "صح / خطأ: ..." }],
-        "essay": [{ "kind": "بم تفسر", "q": "...", "answer": "..." }],
-        "compareQs": [{ "q": "قارن بين ... و ...", "answer": "..." }]
+      "lessonTitle": "عنوان الدرس بدقة من الكتاب",
+      "objectives": ["هدف تعليمي 1", "هدف تعليمي 2", "هدف تعليمي 3"],
+      "focusTopics": ["العنصر الأول في الدرس", "العنصر الثاني", "العنصر الثالث"]
+    }
+  ]
+}`;
+
+      const parts = buildInputParts(outlinePrompt, sourceText, pageImages, 6);
+      const { parsed, model } = await callGeminiJSON(apiKey, parts, {
+        temperature: 0.3,
+        maxOutputTokens: 3072,
+      });
+
+      if (!Array.isArray(parsed.lessons) || parsed.lessons.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "لم تظهر دروس واضحة في الصفحات المختارة — اكتب أرقام صفحات الدرس بدقة (مثلاً: 5-14).",
+          },
+          { status: 422 }
+        );
       }
+
+      return NextResponse.json({ outline: parsed, model });
+    }
+
+    // =========================================================================
+    // STAGE 2: SINGLE DEEP LESSON (~12-18s) — Never times out, 2x richer!
+    // =========================================================================
+    if (action === "lesson") {
+      const lessonPlan = body?.lessonPlan || {};
+      const lessonNumber = String(lessonPlan.lessonNumber || "الدرس الأول");
+      const lessonTitle = String(lessonPlan.lessonTitle || "درس تعليمي");
+      const objectives: string[] = Array.isArray(lessonPlan.objectives)
+        ? lessonPlan.objectives
+        : [];
+      const focusTopics: string[] = Array.isArray(lessonPlan.focusTopics)
+        ? lessonPlan.focusTopics
+        : [];
+
+      const lessonPrompt = `أنت خبير تأليف الكتب الخارجية الفاخرة في مصر (بمستوى كتب الامتحان والأضواء وكتب أشهر المدرسين).
+السلسلة: (${seriesName}) — المدرس: (${teacherName}) — المادة: (${subject} - ${grade}).
+المطلوب الآن: تأليف **${lessonNumber}: ${lessonTitle}** بالكامل وبأعلى مستوى من التنظيم والأسئلة الكثيرة، اعتماداً على صفحات كتاب المدرسة المرفقة.
+العناصر المطلوب تغطيتها: ${focusTopics.join(" | ") || lessonTitle}.
+
+قواعد صارمة للجودة:
+1. قسّم الدرس إلى **3 أجزاء (sections)** منظمة ومرتبة بوضوح.
+2. في كل جزء (section):
+   - شرح منظم وسهل الحفظ في 3-5 نقاط مركزة (explanation).
+   - أهم المصطلحات والتعريفات (keyTerms: 2-3 مصطلحات).
+   - قاعدة ذهبية / مفتاح امتحان (goldenRule).
+   - جدول مقارنة منظم عند وجود مقارنة (compareTable: headers + rows، أو null لو غير مناسب).
+   - رسمة توضيحية معبرة للفكرة (diagramType من: "geo_map", "history_timeline", "economy_cycle", "population_bars", "science_process", "concept_tree", "compare_scale") + diagramCaption + diagramNodes (3-4 عناصر قصيرة).
+   - **تدريب فوري على الجزء** (partDrill: 4 أسئلة متنوعة: اختر، صح أم خطأ، أكمل، بم تفسر/علل — مع الإجابة النموذجية).
+3. في نهاية الدرس، أضف **بنك أسئلة شامل وكثير على الدرس** (lessonBank):
+   - 6 أسئلة اختيار من متعدد (mcq) بـ 4 اختيارات + الإجابة.
+   - 5 أسئلة صح أم خطأ مع التصويب (trueFalse).
+   - 5 أسئلة مقالية (بم تفسر / ما النتائج المترتبة على / دلل / ماذا يحدث لو) مع الإجابة النموذجية (essay).
+   - 2 سؤال مقارنة (compareQs).
+
+أعد JSON فقط بهذا الهيكل الدقيق:
+{
+  "lessonNumber": "${lessonNumber}",
+  "lessonTitle": "${lessonTitle}",
+  "objectives": ${JSON.stringify(objectives.length ? objectives : ["فهم عناصر الدرس الأساسية"])},
+  "sections": [
+    {
+      "sectionTitle": "أولاً: عنوان الجزء",
+      "explanation": ["نقطة 1: تفصيل واضح", "نقطة 2: تفصيل واضح", "نقطة 3: تفصيل واضح"],
+      "keyTerms": [{ "term": "المصطلح", "definition": "التعريف الدقيق" }],
+      "goldenRule": "تذكر في الامتحان: قاعدة ذهبية مختصرة",
+      "compareTable": { "headers": ["وجه المقارنة", "الأول", "الثاني"], "rows": [["الخصائص", "...", "..."]] },
+      "diagramType": "concept_tree",
+      "diagramCaption": "عنوان الرسمة التوضيحية",
+      "diagramNodes": ["عنصر 1", "عنصر 2", "عنصر 3"],
+      "partDrill": [
+        { "type": "اختر", "q": "...", "options": ["أ", "ب", "ج", "د"], "answer": "..." },
+        { "type": "صح أم خطأ", "q": "...", "answer": "صح / خطأ (مع التصويب)" },
+        { "type": "أكمل", "q": "... .........", "answer": "..." },
+        { "type": "بم تفسر", "q": "...", "answer": "..." }
+      ]
     }
   ],
+  "lessonBank": {
+    "mcq": [{ "q": "...", "options": ["...", "...", "...", "..."], "answer": "..." }],
+    "trueFalse": [{ "q": "...", "answer": "صح / خطأ: ..." }],
+    "essay": [{ "kind": "بم تفسر", "q": "...", "answer": "..." }],
+    "compareQs": [{ "q": "قارن بين ... و ...", "answer": "..." }]
+  }
+}`;
+
+      const parts = buildInputParts(lessonPrompt, sourceText, pageImages, 6);
+      const { parsed, model } = await callGeminiJSON(apiKey, parts, {
+        temperature: 0.35,
+        maxOutputTokens: 12288,
+      });
+
+      if (!Array.isArray(parsed.sections) || parsed.sections.length === 0) {
+        return NextResponse.json(
+          { error: `لم تكتمل أقسام (${lessonTitle}) — جاري إعادة المحاولة.` },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({ lesson: parsed, model });
+    }
+
+    // =========================================================================
+    // STAGE 3: UNIT QUESTION BANK + 20-MARK GRADED EXAM (~10-14s, text-only!)
+    // =========================================================================
+    if (action === "exam") {
+      const unitTitle = String(body?.unitTitle || "الوحدة التعليمية");
+      const lessonsDigest = String(body?.lessonsDigest || "").slice(0, 22000);
+
+      const examPrompt = `أنت واضع امتحانات محترف لمادة (${subject} - ${grade}) في (${seriesName} — ${teacherName}).
+المطلوب بناء القسم الختامي لوحدة (${unitTitle}) اعتماداً على ملخص الدروس المؤلفة التالية:
+${lessonsDigest}
+
+المطلوب بدقة:
+1. **بنك أسئلة شامل ومستويات عليا على الوحدة** (unitBank: 8 أسئلة قوية وتكات امتحانات متنوعة مع الإجابة النموذجية).
+2. **نموذج امتحان كامل على الوحدة بالدرجات** (unitExam: 4 أسئلة رئيسية، كل سؤال 5 درجات، الإجمالي 20 درجة، الزمن 45 دقيقة، مع نموذج الإجابة لكل نقطة).
+
+أعد JSON فقط بهذا الهيكل:
+{
   "unitBank": [
     { "kind": "تكة امتحان", "q": "...", "answer": "..." }
   ],
   "unitExam": {
-    "title": "امتحان شامل على الوحدة",
+    "title": "امتحان شامل على ${unitTitle}",
     "duration": "45 دقيقة",
     "totalMarks": 20,
     "questions": [
-      { "header": "السؤال الأول: اختر الإجابة الصحيحة", "marks": 5, "items": [{ "q": "...", "answer": "..." }] }
+      {
+        "header": "السؤال الأول: اختر الإجابة الصحيحة مما بين القوسين",
+        "marks": 5,
+        "items": [{ "q": "...", "answer": "..." }]
+      }
     ]
   }
 }`;
 
-    const parts: Array<Record<string, unknown>> = [];
-    if (fileUri) {
-      parts.push({
-        file_data: {
-          mime_type: "application/pdf",
-          file_uri: fileUri,
-        },
-      });
-      parts.push({ text: masterPrompt });
-    } else {
-      const textBlock =
-        typeof sourceText === "string" && sourceText.trim().length > 0
-          ? `\n\nالنص المستخرج من كتاب المدرسة:\n${sourceText.trim().slice(0, 55000)}`
-          : "";
-      parts.push({ text: `${masterPrompt}${textBlock}` });
-      for (const img of validPageImages) {
-        const cleanImg = img.includes(",") ? img.split(",")[1] : img;
-        parts.push({
-          inline_data: {
-            mime_type: "image/jpeg",
-            data: cleanImg,
-          },
-        });
-      }
-    }
-
-    const { parsed, model } = await callGeminiJSON(apiKey, parts, 0.35);
-    if (!Array.isArray(parsed.lessons) || parsed.lessons.length === 0) {
-      return NextResponse.json(
-        { error: "لم يتمكن الذكاء الاصطناعي من استخراج دروس كافية — جرّب تحديد صفحات واضحة أو لصق نص أطول." },
-        { status: 500 }
+      const { parsed, model } = await callGeminiJSON(
+        apiKey,
+        [{ text: examPrompt }],
+        { temperature: 0.35, maxOutputTokens: 8192 }
       );
+
+      return NextResponse.json({
+        unitBank: Array.isArray(parsed.unitBank) ? parsed.unitBank : [],
+        unitExam: parsed.unitExam || null,
+        model,
+      });
     }
 
-    return NextResponse.json({ book: parsed, model });
+    return NextResponse.json({ error: "نوع طلب غير مدعوم." }, { status: 400 });
   } catch (err: unknown) {
+    const customErr = err as Error & { statusCode?: number; retryable?: boolean };
     return NextResponse.json(
       {
         error:
-          err instanceof Error
-            ? err.message
+          customErr instanceof Error
+            ? customErr.message
             : "حدث خطأ غير متوقع أثناء بناء الكتاب الشخصي.",
+        retryable: Boolean(customErr?.retryable),
       },
-      { status: 500 }
+      { status: customErr?.statusCode || 500 }
     );
   }
 }

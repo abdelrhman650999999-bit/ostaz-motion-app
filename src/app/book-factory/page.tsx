@@ -149,7 +149,7 @@ function loadPdfJsFromCdn(): Promise<PdfJsLibLike> {
   });
 }
 
-function resolveBookPages(rangeStr: string, numPages: number, maxPages = 14): number[] {
+function resolveBookPages(rangeStr: string, numPages: number, maxPages = 8): number[] {
   const clean = (rangeStr || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
   const m = clean.match(/(\d+)\s*[-–—:إلى]+\s*(\d+)/);
   if (m) {
@@ -166,8 +166,10 @@ function resolveBookPages(rangeStr: string, numPages: number, maxPages = 14): nu
     for (let p = a; p <= numPages && out.length < maxPages; p++) out.push(p);
     return out;
   }
+  // Skip typical Ministry cover/credits/TOC pages (1-3) on large textbooks when no page numbers are typed
+  const startPage = numPages > 15 ? 4 : 1;
   const out: number[] = [];
-  for (let p = 1; p <= Math.min(numPages, maxPages); p++) out.push(p);
+  for (let p = startPage; p <= numPages && out.length < maxPages; p++) out.push(p);
   return out;
 }
 
@@ -223,6 +225,7 @@ export default function BookFactoryPage() {
 
   const [loading, setLoading] = useState(false);
   const [progressMsg, setProgressMsg] = useState("");
+  const [progressPct, setProgressPct] = useState(0);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [book, setBook] = useState<MasterBook | null>(null);
 
@@ -236,17 +239,18 @@ export default function BookFactoryPage() {
     const blobUrl = URL.createObjectURL(file);
     try {
       const pdfDoc = await pdfjsLib.getDocument(blobUrl).promise;
-      const targetPages = resolveBookPages(pageRange, pdfDoc.numPages, 12);
+      const targetPages = resolveBookPages(pageRange, pdfDoc.numPages, 8);
       const textChunks: string[] = [];
       const pageImages: string[] = [];
       let totalImgBytes = 0;
-      const MAX_IMG_BYTES = 1_700_000;
+      const MAX_IMG_BYTES = 1_150_000;
 
       for (let i = 0; i < targetPages.length; i++) {
         const pNum = targetPages[i];
         setProgressMsg(
           `جاري قراءة صفحة ${pNum} (${i + 1} من ${targetPages.length} — إجمالي الكتاب ${pdfDoc.numPages} صفحة)...`
         );
+        setProgressPct(Math.round(5 + ((i + 1) / targetPages.length) * 15));
         const page = await pdfDoc.getPage(pNum);
         const tc = await page.getTextContent().catch(() => ({ items: [] }));
         const pageStr = tc.items
@@ -257,9 +261,9 @@ export default function BookFactoryPage() {
 
         if (pageStr.length >= 90) {
           textChunks.push(`[صفحة ${pNum}] ${pageStr}`);
-        } else if (totalImgBytes < MAX_IMG_BYTES && pageImages.length < 10) {
+        } else if (totalImgBytes < MAX_IMG_BYTES && pageImages.length < 6) {
           const vp0 = page.getViewport({ scale: 1 });
-          const scale = Math.min(1.35, 960 / Math.max(1, vp0.width));
+          const scale = Math.min(1.2, 840 / Math.max(1, vp0.width));
           const vp = page.getViewport({ scale });
           const c = document.createElement("canvas");
           c.width = Math.round(vp.width);
@@ -269,7 +273,7 @@ export default function BookFactoryPage() {
             cx.fillStyle = "#FFFFFF";
             cx.fillRect(0, 0, c.width, c.height);
             await page.render({ canvasContext: cx, viewport: vp }).promise;
-            const dataUrl = c.toDataURL("image/jpeg", 0.72);
+            const dataUrl = c.toDataURL("image/jpeg", 0.68);
             if (totalImgBytes + dataUrl.length <= MAX_IMG_BYTES) {
               pageImages.push(dataUrl);
               totalImgBytes += dataUrl.length;
@@ -287,6 +291,66 @@ export default function BookFactoryPage() {
     }
   }
 
+  async function fetchBookStage<T>(
+    payload: Record<string, unknown>,
+    stageLabel: string
+  ): Promise<T> {
+    const maxAttempts = 3;
+    let lastError = "تعذر الاتصال بمحرك تأليف الكتاب.";
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch("/api/ai/book-factory", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const rawText = await res.text();
+        let data: Record<string, unknown> = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+        } catch {
+          // Non-JSON response (e.g. Vercel 504 timeout or 502 gateway HTML/text)
+          lastError = "انتهى وقت استجابة السيرفر لحظياً — جاري إعادة المحاولة تلقائياً...";
+          if (attempt < maxAttempts) {
+            setProgressMsg(`${stageLabel} — ضغط لحظي على السيرفر، محاولة (${attempt + 1}/${maxAttempts})...`);
+            await new Promise((r) => setTimeout(r, attempt * 2500));
+            continue;
+          }
+          throw new Error("السيرفر استغرق وقتاً أطول من المعتاد — جرّب تحديد عدد صفحات أقل (مثلاً 5-12) وأعد المحاولة.");
+        }
+
+        if (!res.ok) {
+          const msg = String(data?.error || `خطأ (${res.status})`);
+          const isRetryable =
+            res.status === 503 ||
+            res.status === 504 ||
+            res.status === 429 ||
+            Boolean(data?.retryable) ||
+            /high demand|overloaded|ضغط لحظي|timeout/i.test(msg);
+
+          if (isRetryable && attempt < maxAttempts) {
+            setProgressMsg(`${stageLabel} — ضغط لحظي على محرك AI، إعادة المحاولة (${attempt + 1}/${maxAttempts})...`);
+            await new Promise((r) => setTimeout(r, attempt * 2500));
+            continue;
+          }
+          throw new Error(msg);
+        }
+
+        return data as T;
+      } catch (e: unknown) {
+        lastError = e instanceof Error ? e.message : lastError;
+        if (attempt < maxAttempts && /Failed to fetch|NetworkError|ضغط|انتهى وقت/i.test(lastError)) {
+          setProgressMsg(`${stageLabel} — جاري إعادة المحاولة (${attempt + 1}/${maxAttempts})...`);
+          await new Promise((r) => setTimeout(r, attempt * 2200));
+          continue;
+        }
+        throw e instanceof Error ? e : new Error(lastError);
+      }
+    }
+    throw new Error(lastError);
+  }
+
   async function handleBuildBook() {
     if (!pdfFile && sourceText.trim().length < 25) {
       setErrMsg("ارفع كتاب المدرسة PDF أو الصق نص الدرس أولاً.");
@@ -294,6 +358,7 @@ export default function BookFactoryPage() {
     }
     setLoading(true);
     setErrMsg(null);
+    setProgressPct(5);
     try {
       let finalSourceText = sourceText;
       let pageImages: string[] = [];
@@ -304,26 +369,109 @@ export default function BookFactoryPage() {
         }
         pageImages = extracted.pageImages;
       }
-      setProgressMsg("✍️ جاري تأليف كتابك الشخصي الفاخر (الشرح + الرسومات + التدريبات + بنك الأسئلة + الامتحان)...");
-      const res = await fetch("/api/ai/book-factory", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "generate",
+
+      const commonMeta = {
+        bookTitle,
+        seriesName,
+        teacherName,
+        subject,
+        grade,
+        pageRange,
+        lessonCount,
+      };
+
+      // STAGE 1: Fast Outline (~8-12s)
+      setProgressPct(25);
+      setProgressMsg("📋 المرحلة 1/3: تحليل الكتاب واستخراج هيكل الوحدة والدروس...");
+      const outlineRes = await fetchBookStage<{
+        outline: {
+          bookTitle?: string;
+          unitTitle?: string;
+          introMessage?: string;
+          lessons: Array<{
+            lessonNumber: string;
+            lessonTitle: string;
+            objectives?: string[];
+            focusTopics?: string[];
+          }>;
+        };
+      }>(
+        {
+          action: "outline",
           sourceText: finalSourceText,
           pageImages,
-          bookTitle,
-          seriesName,
-          teacherName,
-          subject,
-          grade,
-          pageRange,
-          lessonCount,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "تعذر تأليف الكتاب.");
-      setBook(data.book);
+          ...commonMeta,
+        },
+        "المرحلة 1/3 (استخراج الهيكل)"
+      );
+
+      const outline = outlineRes.outline;
+      const plannedLessons = (outline.lessons || []).slice(0, lessonCount);
+      const liveBook: MasterBook = {
+        bookTitle: outline.bookTitle || bookTitle,
+        unitTitle: outline.unitTitle || pageRange || "الوحدة التعليمية",
+        introMessage: outline.introMessage || "",
+        lessons: [],
+      };
+      setBook({ ...liveBook });
+
+      // STAGE 2: Generate Each Lesson Individually (~12-18s per lesson, zero timeouts!)
+      for (let i = 0; i < plannedLessons.length; i++) {
+        const lp = plannedLessons[i];
+        const stagePct = Math.round(35 + (i / Math.max(1, plannedLessons.length)) * 50);
+        setProgressPct(stagePct);
+        setProgressMsg(
+          `✍️ المرحلة 2/3: تأليف ${lp.lessonNumber} (${i + 1} من ${plannedLessons.length}) — ${lp.lessonTitle}...`
+        );
+
+        const lessonRes = await fetchBookStage<{ lesson: BookLesson }>(
+          {
+            action: "lesson",
+            sourceText: finalSourceText,
+            pageImages,
+            lessonPlan: lp,
+            ...commonMeta,
+          },
+          `تأليف الدرس ${i + 1} من ${plannedLessons.length}`
+        );
+
+        liveBook.lessons = [...liveBook.lessons, lessonRes.lesson];
+        setBook({ ...liveBook });
+      }
+
+      // STAGE 3: Unit Question Bank + 20-Mark Graded Exam (~10-14s, text-only!)
+      setProgressPct(90);
+      setProgressMsg("🏆 المرحلة 3/3: بناء بنك أسئلة الوحدة + امتحان الـ 20 درجة بنموذج الإجابة...");
+      const lessonsDigest = liveBook.lessons
+        .map(
+          (l) =>
+            `${l.lessonNumber}: ${l.lessonTitle}\n` +
+            (l.sections || [])
+              .map(
+                (s) =>
+                  `- ${s.sectionTitle}: ${(s.explanation || []).slice(0, 3).join(" | ")}`
+              )
+              .join("\n")
+        )
+        .join("\n\n");
+
+      const examRes = await fetchBookStage<{
+        unitBank?: MasterBook["unitBank"];
+        unitExam?: MasterBook["unitExam"];
+      }>(
+        {
+          action: "exam",
+          unitTitle: liveBook.unitTitle,
+          lessonsDigest,
+          ...commonMeta,
+        },
+        "المرحلة 3/3 (بنك الوحدة والامتحان)"
+      );
+
+      liveBook.unitBank = examRes.unitBank || [];
+      liveBook.unitExam = examRes.unitExam;
+      setBook({ ...liveBook });
+      setProgressPct(100);
     } catch (e: unknown) {
       setErrMsg(e instanceof Error ? e.message : "حدث خطأ غير متوقع.");
     } finally {
@@ -598,7 +746,7 @@ body { font-family: '${fontName}', 'Cairo', sans-serif; color: #0F172A; margin: 
                 مصنع الكتب والملازم PRO
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-black">
-                v10.1
+                v10.2
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -691,7 +839,7 @@ body { font-family: '${fontName}', 'Cairo', sans-serif; color: #0F172A; margin: 
               type="text"
               value={pageRange}
               onChange={(e) => setPageRange(e.target.value)}
-              placeholder="نطاق الصفحات أو الوحدة (مثال: ص 10-28 أو الوحدة الأولى)"
+              placeholder="أرقام صفحات الوحدة أو الدرس (مثال: 5-14 لأدق وأسرع نتيجة)"
               className="rounded-xl bg-[#0b1120] border border-[#2a3f66] px-3 py-2 text-xs text-white"
             />
             <input
@@ -786,6 +934,20 @@ body { font-family: '${fontName}', 'Cairo', sans-serif; color: #0F172A; margin: 
               </>
             )}
           </button>
+          {loading && (
+            <div className="flex flex-col gap-1.5">
+              <div className="w-full h-2 rounded-full bg-[#0b1120] border border-[#1e2d4a] overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-l from-amber-400 to-emerald-400 transition-all duration-500"
+                  style={{ width: `${Math.max(8, progressPct)}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-400 font-bold">
+                <span>يظهر كل درس فور انتهائه بالأسفل (بدون انتظار أو Timeout)</span>
+                <span className="text-amber-300">{progressPct}%</span>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Live Book Preview */}
