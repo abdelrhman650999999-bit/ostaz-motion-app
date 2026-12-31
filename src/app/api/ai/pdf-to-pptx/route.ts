@@ -107,52 +107,120 @@ function normalizeSlide(
   };
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractBalancedJson(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+  try {
+    const direct = JSON.parse(cleaned);
+    if (direct && typeof direct === "object") return direct;
+  } catch {
+    // Fallback to outermost JSON object
+  }
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first >= 0 && last > first) {
+    try {
+      const sliced = JSON.parse(cleaned.slice(first, last + 1));
+      if (sliced && typeof sliced === "object") return sliced;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 async function callGeminiJSON(
   apiKey: string,
   parts: Array<Record<string, unknown>>,
-  temperature = 0.45
+  temperature = 0.4,
+  maxOutputTokens = 14336
 ): Promise<{ parsed: Record<string, unknown>; model: string }> {
-  let lastErr = "تعذر الاتصال بنموذج الذكاء الاصطناعي.";
-  for (const model of CANDIDATE_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: {
-              temperature,
-              responseMimeType: "application/json",
-              maxOutputTokens: 32768,
-            },
-          }),
+  const startTime = Date.now();
+  let lastErr = "تعذر الاتصال بمحرك البوربوينت حالياً.";
+  let sawHighDemand = false;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (const model of CANDIDATE_MODELS) {
+      const elapsed = Date.now() - startTime;
+      if (elapsed > 46000) break;
+      const perAttemptMs = Math.min(22000, Math.max(9000, 48000 - elapsed));
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), perAttemptMs);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: {
+                temperature,
+                responseMimeType: "application/json",
+                maxOutputTokens,
+              },
+            }),
+          }
+        );
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const msg = String(errJson?.error?.message || `HTTP ${res.status}`);
+          if (
+            res.status === 503 ||
+            res.status === 429 ||
+            /high demand|overloaded|quota|rate|unavailable/i.test(msg)
+          ) {
+            sawHighDemand = true;
+          }
+          lastErr = msg;
+          await sleep(650);
+          continue;
         }
-      );
 
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        lastErr = errJson?.error?.message || `HTTP ${res.status} from ${model}`;
-        continue;
+        const data = await res.json();
+        const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+        const parsed = extractBalancedJson(rawText);
+        if (parsed) {
+          return { parsed, model };
+        }
+        lastErr = "استجابة غير مكتملة من المحرك — جاري المحاولة بمحرك آخر.";
+      } catch (e: unknown) {
+        if (e instanceof Error && e.name === "AbortError") {
+          lastErr = "استغرق النموذج وقتاً أطول من المتوقع — جاري التبديل لمحرك أسرع.";
+          sawHighDemand = true;
+        } else {
+          lastErr = e instanceof Error ? e.message : lastErr;
+        }
+      } finally {
+        clearTimeout(timer);
       }
+    }
 
-      const data = await res.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      const cleaned = rawText
-        .replace(/^```json\s*/i, "")
-        .replace(/```\s*$/, "")
-        .trim();
-      const parsed = JSON.parse(cleaned);
-      if (parsed && typeof parsed === "object") {
-        return { parsed, model };
-      }
-    } catch (e: unknown) {
-      lastErr = e instanceof Error ? e.message : lastErr;
-      continue;
+    if (Date.now() - startTime < 35000 && sawHighDemand) {
+      await sleep(1400);
+    } else {
+      break;
     }
   }
-  throw new Error(lastErr);
+
+  const err = new Error(
+    sawHighDemand
+      ? "محركات الذكاء الاصطناعي عليها ضغط لحظي الآن — جاري إعادة المحاولة تلقائياً."
+      : lastErr
+  ) as Error & { statusCode?: number; retryable?: boolean };
+  err.statusCode = sawHighDemand ? 503 : 500;
+  err.retryable = sawHighDemand;
+  throw err;
 }
 
 export async function POST(req: Request) {
@@ -408,7 +476,7 @@ ${JSON.stringify(slide, null, 2)}
       ? `ممنوع تماماً الاختصار الكسول في 10 شرائح! أنتج ما بين ${minBatchSlides} إلى ${maxBatchSlides} شريحة غنية ومفصلة تغطي كل درس وعنوان فرعي وتعريف وتاريخ ومقارنة ومعلومة في هذه الصفحات بدون حذف أو دمج مخل`
       : `مكوّن من **${targetCount} شرائح بالضبط**`;
 
-    let batchRule = '${batchRule}';
+    let batchRule = `1. الشريحة الأولى دائماً "cover" واختم بـ "quiz" ثم "endscreen".`;
     if (safeTotalBatches > 1) {
       if (safeBatchIdx === 0) {
         batchRule = `1. هذه هي الدفعة 1 من ${safeTotalBatches} من الكتاب: اجعل الشريحة الأولى "cover"، ولا تضع "endscreen" في النهاية لأن هناك دفعات تالية.`;
@@ -455,7 +523,7 @@ ${focusNotes?.trim() ? `تعليمات خاصة من المستخدم: "${focusN
 ${toneInstruction}
 
 قواعد التصميم الإلزامية (ممنوع التكرار الممل):
-1. الشريحة الأولى دائماً "cover".
+${batchRule}
 2. ممنوع وضع شريحتين متتاليتين من نفس القالب "bullets". نوّع بذكاء بين الـ 12 قالب التالية:
    - "cover": غلاف فخم (content: {})
    - "bullets": نقاط مركزة (content: { "bullets": ["...", "..."] })
@@ -472,7 +540,7 @@ ${toneInstruction}
 3. اختر أيقونة مناسبة لكل شريحة في حقل "icon" من القائمة: globe, compass, book, bulb, target, trophy, star, bolt, chart, map, scale, clock, flame, shield, sparkles.
 4. أضف ملاحظات شرح (speaker_notes) قوية ومفيدة لكل شريحة لتظهر في وضع المذيع (Presenter View) في PowerPoint وتُستخدم كسكريبت صوتي داخل الاستوديو.
 5. استخرج فقط الحقائق والأرقام والمعلومات الموجودة فعلياً في ملف الـ PDF.
-6. **إلزامي لكل شريحة**: أضف داخل "content" حقل "imagePrompt" باللغة الإنجليزية (جملة قصيرة مركزة من 8 إلى 16 كلمة تصف مشهداً مجسماً 3D Pixar / Disney Storybook يعبّر عن محتوى هذه الشريحة بدقة — شخصيات أو خريطة أو تجربة أو معلم تاريخي — بدون أي نصوص أو حروف داخل الصورة).
+6. **إلزامي لكل شريحة**: أضف داخل "content" حقل "imagePrompt" باللغة الإنجليزية (جملة قصيرة مركزة من 10 إلى 18 كلمة تصف **رسمة توضيحية علمية أو تعليمية تشرح فكرة الشريحة نفسها** — مثل خريطة جغرافية موضحة، قطاع عرضي علمي، مشهد تاريخي دقيق، أو مخطط بصري للفكرة — بأسلوب Editorial Infographic نظيف وواضح وبدون أي حروف أو نصوص مكتوبة داخل الصورة).
 
 أرجع JSON صالح فقط (بدون أي markdown أو نص خارج الـ JSON) بهذا الشكل:
 {
@@ -542,14 +610,16 @@ ${toneInstruction}
       model,
     });
   } catch (err: unknown) {
+    const customErr = err as Error & { statusCode?: number; retryable?: boolean };
     return NextResponse.json(
       {
         error:
-          err instanceof Error
-            ? err.message
+          customErr instanceof Error
+            ? customErr.message
             : "حدث خطأ غير متوقع أثناء تحويل ملف PDF.",
+        retryable: Boolean(customErr?.retryable),
       },
-      { status: 500 }
+      { status: customErr?.statusCode || 500 }
     );
   }
 }

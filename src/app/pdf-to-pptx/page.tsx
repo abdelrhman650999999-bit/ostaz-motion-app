@@ -272,29 +272,36 @@ function loadPdfJsFromCdn(): Promise<PdfJsLibLike> {
 }
 
 function resolveTargetPages(rangeStr: string, totalPages: number): number[] {
-  const cleaned = (rangeStr || "").trim();
+  const cleaned = (rangeStr || "")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .trim();
   const picked = new Set<number>();
   if (cleaned) {
     const parts = cleaned.split(/[,،]+/);
     for (const part of parts) {
-      const m = part.trim().match(/^(\d+)\s*[-–—]\s*(\d+)$/);
+      const m = part.trim().match(/(\d+)\s*[-–—:إلى]+\s*(\d+)/);
       if (m) {
         const a = Math.max(1, Math.min(totalPages, Number(m[1])));
         const b = Math.max(1, Math.min(totalPages, Number(m[2])));
         const start = Math.min(a, b);
         const end = Math.max(a, b);
-        for (let p = start; p <= end && picked.size < 120; p++) picked.add(p);
+        for (let p = start; p <= end && picked.size < 60; p++) picked.add(p);
       } else {
-        const single = Number(part.trim());
-        if (single >= 1 && single <= totalPages && picked.size < 120) {
+        const numMatch = part.trim().match(/(\d+)/);
+        const single = numMatch ? Number(numMatch[1]) : 0;
+        if (single >= 1 && single <= totalPages && picked.size < 60) {
           picked.add(single);
         }
       }
     }
   }
   if (picked.size > 0) return Array.from(picked).sort((a, b) => a - b);
-  const cap = Math.min(totalPages, 48);
-  return Array.from({ length: cap }, (_, i) => i + 1);
+  // Skip typical Ministry cover/TOC pages (1-3) on large textbooks when no page numbers are typed
+  const startPage = totalPages > 15 ? 4 : 1;
+  const endPage = Math.min(totalPages, startPage + 11);
+  const out: number[] = [];
+  for (let p = startPage; p <= endPage; p++) out.push(p);
+  return out;
 }
 
 export default function PdfToPptxPage() {
@@ -521,6 +528,61 @@ export default function PdfToPptxPage() {
     }
   }
 
+  async function fetchPptxApi(
+    payload: Record<string, unknown>,
+    stageLabel: string
+  ): Promise<Record<string, unknown>> {
+    const maxAttempts = 3;
+    let lastError = "تعذر الاتصال بمحرك البوربوينت.";
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch("/api/ai/pdf-to-pptx", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const rawText = await res.text();
+        let data: Record<string, unknown> = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+        } catch {
+          lastError = "انتهى وقت استجابة السيرفر لحظياً — جاري إعادة المحاولة...";
+          if (attempt < maxAttempts) {
+            setUploadPhase(`${stageLabel} — ضغط لحظي على السيرفر، محاولة (${attempt + 1}/${maxAttempts})...`);
+            await new Promise((r) => setTimeout(r, attempt * 2400));
+            continue;
+          }
+          throw new Error("السيرفر استغرق وقتاً أطول من المعتاد — جرّب تحديد عدد صفحات أقل (مثلاً 5-12) وأعد المحاولة.");
+        }
+        if (!res.ok) {
+          const msg = String(data?.error || `خطأ (${res.status})`);
+          const isRetryable =
+            res.status === 503 ||
+            res.status === 504 ||
+            res.status === 429 ||
+            Boolean(data?.retryable) ||
+            /high demand|overloaded|ضغط لحظي|timeout/i.test(msg);
+          if (isRetryable && attempt < maxAttempts) {
+            setUploadPhase(`${stageLabel} — ضغط لحظي على محرك AI، إعادة المحاولة (${attempt + 1}/${maxAttempts})...`);
+            await new Promise((r) => setTimeout(r, attempt * 2400));
+            continue;
+          }
+          throw new Error(msg);
+        }
+        return data;
+      } catch (e: unknown) {
+        lastError = e instanceof Error ? e.message : lastError;
+        if (attempt < maxAttempts && /Failed to fetch|NetworkError|ضغط|انتهى وقت/i.test(lastError)) {
+          setUploadPhase(`${stageLabel} — جاري إعادة المحاولة (${attempt + 1}/${maxAttempts})...`);
+          await new Promise((r) => setTimeout(r, attempt * 2200));
+          continue;
+        }
+        throw e instanceof Error ? e : new Error(lastError);
+      }
+    }
+    throw new Error(lastError);
+  }
+
   async function handleGenerate() {
     if (!pdfFile) {
       setErrMsg("ارفع ملف PDF أولاً.");
@@ -564,7 +626,7 @@ export default function PdfToPptxPage() {
         try {
           const pdfDoc = await pdfjsLib.getDocument(blobUrl).promise;
           const targetPages = resolveTargetPages(pageRange, pdfDoc.numPages);
-          const batchSize = slideCount === 0 && targetPages.length > 8 ? 8 : targetPages.length;
+          const batchSize = targetPages.length > 6 ? 6 : targetPages.length;
           const batches: number[][] = [];
           for (let i = 0; i < targetPages.length; i += batchSize) {
             batches.push(targetPages.slice(i, i + batchSize));
@@ -576,7 +638,7 @@ export default function PdfToPptxPage() {
             const textChunks: string[] = [];
             const batchImages: string[] = [];
             let batchImageBytes = 0;
-            const MAX_BATCH_IMAGE_BYTES = 1_600_000;
+            const MAX_BATCH_IMAGE_BYTES = 1_150_000;
 
             for (let j = 0; j < batchPages.length; j++) {
               const pNum = batchPages[j];
@@ -597,9 +659,9 @@ export default function PdfToPptxPage() {
 
               if (pageStr.length >= 90) {
                 textChunks.push(`[صفحة ${pNum}] ${pageStr}`);
-              } else if (batchImageBytes < MAX_BATCH_IMAGE_BYTES && batchImages.length < 10) {
+              } else if (batchImageBytes < MAX_BATCH_IMAGE_BYTES && batchImages.length < 6) {
                 const baseVp = page.getViewport({ scale: 1 });
-                const scale = Math.min(1.4, 920 / Math.max(1, baseVp.width));
+                const scale = Math.min(1.2, 840 / Math.max(1, baseVp.width));
                 const vp = page.getViewport({ scale });
                 const offCanvas = document.createElement("canvas");
                 offCanvas.width = Math.round(vp.width);
@@ -609,7 +671,7 @@ export default function PdfToPptxPage() {
                   offCtx.fillStyle = "#ffffff";
                   offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
                   await page.render({ canvasContext: offCtx, viewport: vp }).promise;
-                  const jpegUrl = offCanvas.toDataURL("image/jpeg", 0.62);
+                  const jpegUrl = offCanvas.toDataURL("image/jpeg", 0.66);
                   if (batchImageBytes + jpegUrl.length <= MAX_BATCH_IMAGE_BYTES) {
                     batchImages.push(jpegUrl);
                     batchImageBytes += jpegUrl.length;
@@ -628,10 +690,8 @@ export default function PdfToPptxPage() {
             );
 
             try {
-              const res = await fetch("/api/ai/pdf-to-pptx", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const data = await fetchPptxApi(
+                {
                   action: "generate",
                   extractedText: batchText || undefined,
                   pageImages: batchImages.length > 0 ? batchImages : undefined,
@@ -647,10 +707,9 @@ export default function PdfToPptxPage() {
                   batchIndex: b,
                   totalBatches,
                   batchPageCount: batchPages.length,
-                }),
-              });
-              const data = await res.json();
-              if (!res.ok) throw new Error(data?.error || `تعذر تحليل الدفعة ${b + 1}`);
+                },
+                `الدفعة ${b + 1} من ${totalBatches}`
+              );
               const rawSlides = Array.isArray(data.slides) ? data.slides : [];
               if (b === 0) {
                 if (data.deckTitle) finalTitle = String(data.deckTitle);
@@ -686,15 +745,13 @@ export default function PdfToPptxPage() {
         setUploadProgress(100);
         setSelectedIdx(0);
         setOkMsg(
-          `تم بناء ${allSlides.length} شريحة بنجاح! جاري رسم مشاهد 3D Pixar تلقائياً لكل الشرائح...`
+          `تم بناء ${allSlides.length} شريحة بنجاح! جاري توليد رسومات توضيحية مخصصة للشرح لكل شريحة...`
         );
         void run3DSceneLoop(allSlides);
       } else {
         setUploadPhase("جاري تحليل الملف وبناء الشرائح بالذكاء الاصطناعي...");
-        const res = await fetch("/api/ai/pdf-to-pptx", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const data = await fetchPptxApi(
+          {
             action: "generate",
             pdfBase64: inlineB64,
             fileName: pdfFile.name,
@@ -706,10 +763,9 @@ export default function PdfToPptxPage() {
             pageRange,
             deckMode,
             density,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || "تعذر تحويل ملف PDF.");
+          },
+          "تحليل الملف وبناء الشرائح"
+        );
         const rawSlides = Array.isArray(data.slides) ? data.slides : [];
         if (rawSlides.length === 0) throw new Error("لم يتم توليد شرائح من الملف.");
         setDeckTitle(String(data.deckTitle || pdfFile.name.replace(/\.pdf$/i, "")));
@@ -720,7 +776,7 @@ export default function PdfToPptxPage() {
         setSlides(builtSmall);
         setSelectedIdx(0);
         setOkMsg(
-          `تم بناء ${builtSmall.length} شريحة بنجاح! جاري رسم مشاهد 3D Pixar تلقائياً لكل الشرائح...`
+          `تم بناء ${builtSmall.length} شريحة بنجاح! جاري توليد رسومات توضيحية مخصصة للشرح لكل شريحة...`
         );
         void run3DSceneLoop(builtSmall);
       }
@@ -1291,7 +1347,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v9.6
+                  v10.3
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
