@@ -313,7 +313,8 @@ export async function exportLessonToPPTX(params: {
   const contentBackdrop = renderLuxuryBackdropPNG(pal, false);
   const coverBackdrop = renderLuxuryBackdropPNG(pal, true);
 
-  slides.forEach((sl, idx) => {
+  for (let idx = 0; idx < slides.length; idx++) {
+    const sl = slides[idx];
     const slide = pptx.addSlide();
     const isCover = sl.layout === "cover";
     const c = (sl.content || {}) as Record<string, unknown>;
@@ -584,7 +585,7 @@ export async function exportLessonToPPTX(params: {
           rtlMode: true,
         });
       }
-      return;
+      continue;
     }
 
     // === CONTENT SLIDE TOP PROGRESS BAR & HEADER ===
@@ -1733,7 +1734,7 @@ export async function exportLessonToPPTX(params: {
         });
       }
     }
-  });
+  }
 
   const safeName = (lessonTitle || "ostaz-lesson")
     .replace(/[\\/:*?"<>|]/g, "")

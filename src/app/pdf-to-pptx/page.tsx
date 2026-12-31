@@ -375,7 +375,7 @@ export default function PdfToPptxPage() {
     return () => {
       cancelled = true;
     };
-  }, [currentSlide, selectedIdx, slides.length, deckTitle, subject, grade, brandName, activeFont.canvasFont, pptxRenderMode]);
+  }, [currentSlide, selectedIdx, slides.length, deckTitle, subject, grade, brandName, activeFont.canvasFont, activeTheme.id, pptxRenderMode]);
 
   useEffect(() => {
     async function init() {
@@ -772,17 +772,40 @@ export default function PdfToPptxPage() {
   }
 
   async function generateSceneForSlide(sl: DeckSlide): Promise<string> {
-    const promptText = String(
-      (sl.content as Record<string, unknown>)?.imagePrompt ||
-        `${sl.title} ${sl.subtitle || ""}`
-    );
+    const sc = (sl.content || {}) as Record<string, unknown>;
+    const promptText = String(sc.imagePrompt || `${sl.title} ${sl.subtitle || ""}`);
+    const rawBullets = Array.isArray(sc.bullets)
+      ? sc.bullets
+      : Array.isArray(sc.items)
+        ? sc.items
+        : Array.isArray(sc.points)
+          ? sc.points
+          : Array.isArray(sc.steps)
+            ? sc.steps
+            : [];
+    const bullets = rawBullets
+      .map((item) => {
+        if (typeof item === "string") return item.trim();
+        if (item && typeof item === "object") {
+          const o = item as Record<string, unknown>;
+          return String(o.text || o.desc || o.title || o.label || "").trim();
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .slice(0, 5);
+
     const res = await fetch("/api/ai/slide-scene", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         imagePrompt: promptText,
         title: sl.title,
+        subtitle: sl.subtitle || "",
         subject,
+        layout: sl.layout || "bullets",
+        bullets,
+        speakerNotes: sl.speaker_notes || "",
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1268,7 +1291,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v8.1
+                  v9.5
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1681,7 +1704,7 @@ export default function PdfToPptxPage() {
                     )}
                     {generatingScenes
                       ? `${sceneProgress || "جاري رسم 3D..."} (اضغط للإيقاف)`
-                      : "🎨 إكمال مشاهد 3D Pixar"}
+                      : "🎨 ارسم رسومات الشرح بالـ AI"}
                   </button>
                   <button
                     type="button"
@@ -1796,7 +1819,7 @@ export default function PdfToPptxPage() {
                         disabled={generatingOneScene}
                         className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-amber-600 border border-white/20 text-white text-[10px] font-bold shadow-lg disabled:opacity-50"
                       >
-                        {generatingOneScene ? "جاري الرسم..." : "🎨 إعادة رسم 3D"}
+                        {generatingOneScene ? "جاري الرسم..." : "🎨 رسمة شرح جديدة"}
                       </button>
                     </div>
                   )}

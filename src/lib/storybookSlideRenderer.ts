@@ -322,13 +322,24 @@ function drawDesignerCard(
   ctx.strokeStyle = theme.cardBorder;
   ctx.stroke();
 
-  // Subtle top glossy light catch
-  const sheen = ctx.createLinearGradient(x, y, x, y + Math.min(80, h * 0.42));
-  sheen.addColorStop(0, theme.isLight ? "rgba(255, 255, 255, 0.75)" : "rgba(255, 255, 255, 0.09)");
+  // Subtle top glossy light catch + Apple VisionOS specular top-edge rim
+  const sheen = ctx.createLinearGradient(x, y, x, y + Math.min(84, h * 0.44));
+  sheen.addColorStop(0, theme.isLight ? "rgba(255, 255, 255, 0.84)" : "rgba(255, 255, 255, 0.12)");
   sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
-  drawRoundRect(ctx, x + 2, y + 2, w - 4, Math.min(80, h * 0.42), radius);
+  drawRoundRect(ctx, x + 2, y + 2, w - 4, Math.min(84, h * 0.44), radius);
   ctx.fillStyle = sheen;
   ctx.fill();
+
+  const rimGrad = ctx.createLinearGradient(x + 24, y, x + w - 24, y);
+  rimGrad.addColorStop(0, "rgba(255,255,255,0)");
+  rimGrad.addColorStop(0.5, theme.isLight ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.34)");
+  rimGrad.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.strokeStyle = rimGrad;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(x + Math.min(radius + 10, w * 0.2), y + 1.5);
+  ctx.lineTo(x + w - Math.min(radius + 10, w * 0.2), y + 1.5);
+  ctx.stroke();
 
   if (accentSide === "right") {
     drawRoundRect(ctx, x + w - 8, y + 18, 5, h - 36, 3);
@@ -588,40 +599,96 @@ export async function renderStorybookSlideHD(params: {
 
     if (isCover) {
       const covScrim = ctx.createLinearGradient(0, 0, 0, H);
-      covScrim.addColorStop(0, "rgba(6, 11, 25, 0.18)");
-      covScrim.addColorStop(0.42, "rgba(6, 11, 25, 0.52)");
+      covScrim.addColorStop(0, "rgba(6, 11, 25, 0.14)");
+      covScrim.addColorStop(0.46, "rgba(6, 11, 25, 0.44)");
       covScrim.addColorStop(1, "rgba(6, 11, 25, 0.94)");
       ctx.fillStyle = covScrim;
       ctx.fillRect(0, 0, W, H);
-    } else if (baseTheme.isLight) {
-      // Bright magazine frosted wash on light themes so 3D art glows softly behind crisp cards
-      const lightWash = ctx.createLinearGradient(0, 0, W, 0);
-      if (isFullWidthLayout) {
-        lightWash.addColorStop(0, "rgba(250, 247, 242, 0.86)");
-        lightWash.addColorStop(1, "rgba(250, 247, 242, 0.92)");
-      } else {
-        lightWash.addColorStop(0, "rgba(250, 247, 242, 0.05)");
-        lightWash.addColorStop(0.36, "rgba(250, 247, 242, 0.22)");
-        lightWash.addColorStop(0.46, "rgba(250, 247, 242, 0.88)");
-        lightWash.addColorStop(1, "rgba(250, 247, 242, 0.96)");
-      }
-      ctx.fillStyle = lightWash;
+
+      const rtlScrim = ctx.createLinearGradient(0, 0, W, 0);
+      rtlScrim.addColorStop(0, "rgba(6, 11, 25, 0.02)");
+      rtlScrim.addColorStop(0.52, "rgba(6, 11, 25, 0.30)");
+      rtlScrim.addColorStop(1, "rgba(6, 11, 25, 0.72)");
+      ctx.fillStyle = rtlScrim;
       ctx.fillRect(0, 0, W, H);
     } else if (isFullWidthLayout) {
-      const fullScrim = ctx.createLinearGradient(0, 0, 0, H);
-      fullScrim.addColorStop(0, "rgba(7, 12, 26, 0.84)");
-      fullScrim.addColorStop(0.5, "rgba(7, 12, 26, 0.72)");
-      fullScrim.addColorStop(1, "rgba(7, 12, 26, 0.88)");
-      ctx.fillStyle = fullScrim;
-      ctx.fillRect(0, 0, W, H);
+      if (baseTheme.isLight) {
+        const lightWash = ctx.createLinearGradient(0, 0, W, H);
+        lightWash.addColorStop(0, "rgba(250, 247, 242, 0.86)");
+        lightWash.addColorStop(1, "rgba(250, 247, 242, 0.93)");
+        ctx.fillStyle = lightWash;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        const fullScrim = ctx.createLinearGradient(0, 0, 0, H);
+        fullScrim.addColorStop(0, "rgba(7, 12, 26, 0.82)");
+        fullScrim.addColorStop(0.5, "rgba(7, 12, 26, 0.70)");
+        fullScrim.addColorStop(1, "rgba(7, 12, 26, 0.88)");
+        ctx.fillStyle = fullScrim;
+        ctx.fillRect(0, 0, W, H);
+      }
     } else {
-      const splitScrim = ctx.createLinearGradient(0, 0, W, 0);
-      splitScrim.addColorStop(0, "rgba(7, 12, 26, 0.08)");
-      splitScrim.addColorStop(0.35, "rgba(7, 12, 26, 0.24)");
-      splitScrim.addColorStop(0.46, "rgba(7, 12, 26, 0.84)");
-      splitScrim.addColorStop(1, "rgba(7, 12, 26, 0.94)");
-      ctx.fillStyle = splitScrim;
+      // v124 Apple Keynote 3D Floating Diorama Stage
+      ctx.fillStyle = baseTheme.isLight ? "rgba(250, 247, 242, 0.90)" : "rgba(7, 12, 26, 0.86)";
       ctx.fillRect(0, 0, W, H);
+      drawDesignerBackdrop(ctx, W, H, activeTheme, idx);
+
+      const fx = 62;
+      const fy = 128;
+      const fw = 532;
+      const fh = 636;
+      const fr = 32;
+
+      ctx.save();
+      ctx.shadowColor = baseTheme.isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = 42;
+      ctx.shadowOffsetY = 18;
+      drawRoundRect(ctx, fx, fy, fw, fh, fr);
+      ctx.fillStyle = "#090F1E";
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      drawRoundRect(ctx, fx, fy, fw, fh, fr);
+      ctx.clip();
+      const fScale = Math.max(fw / bgImg.width, fh / bgImg.height);
+      const fdw = bgImg.width * fScale;
+      const fdh = bgImg.height * fScale;
+      ctx.drawImage(bgImg, fx + (fw - fdw) / 2, fy + (fh - fdh) / 2, fdw, fdh);
+
+      const footGrad = ctx.createLinearGradient(fx, fy + fh - 130, fx, fy + fh);
+      footGrad.addColorStop(0, "rgba(7, 12, 26, 0)");
+      footGrad.addColorStop(1, "rgba(7, 12, 26, 0.82)");
+      ctx.fillStyle = footGrad;
+      ctx.fillRect(fx, fy + fh - 130, fw, 130);
+
+      const glare = ctx.createLinearGradient(fx, fy, fx + fw * 0.65, fy + fh * 0.4);
+      glare.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+      glare.addColorStop(0.5, "rgba(255, 255, 255, 0.03)");
+      glare.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = glare;
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.restore();
+
+      ctx.save();
+      drawRoundRect(ctx, fx, fy, fw, fh, fr);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = `${activeTheme.accent}aa`;
+      ctx.stroke();
+
+      const tagLabel = `✦  رسمة توضيحية للشرح`;
+      ctx.font = `800 18px ${fontFamily}`;
+      const tagW = Math.min(fw - 48, ctx.measureText(tagLabel).width + 38);
+      drawRoundRect(ctx, fx + fw - tagW - 22, fy + fh - 56, tagW, 36, 18);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = `${activeTheme.accent}bb`;
+      ctx.stroke();
+      ctx.fillStyle = "#FEF08A";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tagLabel, fx + fw - 40, fy + fh - 38);
+      ctx.restore();
     }
   } else {
     drawDesignerBackdrop(ctx, W, H, activeTheme, idx);
