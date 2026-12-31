@@ -908,17 +908,33 @@ export async function renderStorybookSlideHD(params: {
       ctx.fillRect(col.x + 30, bodyTop + 94, colW - 60, 1.5);
 
       const items = col.items.length ? col.items.slice(0, 5) : ["—"];
-      const rowH = Math.min(92, (availH - 122) / items.length);
+      const listAreaH = availH - 124;
+      const itemGap = 14;
+      const rowH = Math.min(104, (listAreaH - itemGap * (items.length - 1)) / items.length);
+      const totalUsedH = items.length * rowH + (items.length - 1) * itemGap;
+      const startListY = bodyTop + 108 + Math.max(0, (listAreaH - totalUsedH) / 2);
+
       items.forEach((it, i) => {
-        const iy = bodyTop + 108 + i * rowH;
-        drawAutoFitArabicText(ctx, `◆  ${it}`, col.x + 30, iy, colW - 60, rowH - 8, {
+        const iy = startListY + i * (rowH + itemGap);
+        ctx.save();
+        drawRoundRect(ctx, col.x + 24, iy, colW - 48, rowH, 16);
+        ctx.fillStyle = activeTheme.isLight ? "rgba(15, 23, 42, 0.03)" : "rgba(255, 255, 255, 0.045)";
+        ctx.fill();
+        ctx.fillStyle = col.accent;
+        ctx.beginPath();
+        ctx.arc(col.x + colW - 44, iy + rowH / 2, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        drawAutoFitArabicText(ctx, it, col.x + 36, iy + 6, colW - 96, rowH - 12, {
           fontFamily,
-          maxSize: 24,
-          minSize: 16,
+          maxSize: 26,
+          minSize: 17,
           maxLines: 2,
           color: activeTheme.ink,
           align: "right",
-          weight: "700",
+          weight: "800",
+          highlightColor: col.accent,
         });
       });
     }

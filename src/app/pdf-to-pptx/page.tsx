@@ -414,9 +414,27 @@ export default function PdfToPptxPage() {
     try {
       const raw = localStorage.getItem("ostaz_pdf_pptx_draft_v3");
       if (raw) {
-        const parsed = JSON.parse(raw) as { slides?: DeckSlide[] };
+        const parsed = JSON.parse(raw) as {
+          deckTitle?: string;
+          deckSummary?: string;
+          subject?: string;
+          grade?: string;
+          brandName?: string;
+          slides?: DeckSlide[];
+        };
         if (Array.isArray(parsed?.slides) && parsed.slides.length > 0) {
-          setHasSavedDraft(true);
+          if (typeof window !== "undefined" && window.location.search.includes("from=whiteboard")) {
+            setSlides(parsed.slides);
+            if (parsed.deckTitle) setDeckTitle(parsed.deckTitle);
+            if (parsed.deckSummary) setDeckSummary(parsed.deckSummary);
+            if (parsed.subject) setSubject(parsed.subject);
+            if (parsed.grade) setGrade(parsed.grade);
+            if (parsed.brandName) setBrandName(parsed.brandName);
+            setSelectedIdx(0);
+            setOkMsg(`✅ تم تحويل شرحك الصوتي تلقائياً إلى ${parsed.slides.length} شريحة بوربوينت جاهزة للتنزيل!`);
+          } else {
+            setHasSavedDraft(true);
+          }
         }
       }
     } catch {
@@ -1521,7 +1539,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v12.0
+                  v13.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

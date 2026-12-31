@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Mic,
@@ -24,6 +25,7 @@ import {
 } from "@/lib/whiteboardSketchEngine";
 
 export default function VoiceWhiteboardPage() {
+  const router = useRouter();
   const [lessonTitle, setLessonTitle] = useState("");
   const [subject, setSubject] = useState("دراسات اجتماعية");
   const [brandName, setBrandName] = useState("أ/ عبدالرحمن أحمد");
@@ -32,6 +34,9 @@ export default function VoiceWhiteboardPage() {
   const [showSubtitles, setShowSubtitles] = useState(true);
   const [aspectMode, setAspectMode] = useState<"16:9" | "9:16">("16:9");
   const [cameraZoom, setCameraZoom] = useState(true);
+  const [transitionMode, setTransitionMode] = useState<"eraser" | "slide_pan" | "fade">("eraser");
+  const [penStyle, setPenStyle] = useState<"marker" | "highlighter">("marker");
+  const [studioVoiceClean, setStudioVoiceClean] = useState(true);
   const [teleSlides, setTeleSlides] = useState<Array<{ title: string; notes: string }>>([]);
   const [teleIdx, setTeleIdx] = useState(0);
 
@@ -104,8 +109,10 @@ export default function VoiceWhiteboardPage() {
       showHand,
       showSubtitles,
       cameraZoom,
+      transitionMode,
+      penStyle,
     });
-  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom]);
+  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom, transitionMode, penStyle]);
 
   // Animation loop synced strictly to the teacher's real voice audio clock
   useEffect(() => {
@@ -288,6 +295,54 @@ export default function VoiceWhiteboardPage() {
     }
   }
 
+  function handleConvertToPowerPoint() {
+    if (scenes.length === 0) return;
+    try {
+      const builtSlides = [
+        {
+          id: `wb-cover-${Date.now()}`,
+          order_index: 0,
+          layout: "cover",
+          duration: 5,
+          title: lessonTitle || scenes[0]?.headline || "شرح الدرس",
+          subtitle: `${subject} • ${brandName}`,
+          icon: "sparkles",
+          speaker_notes: scenes[0]?.subtitle || "",
+          content: {},
+        },
+        ...scenes.map((sc, idx) => ({
+          id: `wb-slide-${Date.now()}-${idx + 1}`,
+          order_index: idx + 1,
+          layout: idx % 3 === 1 && (sc.arrowFlow?.length || 0) >= 2 ? "timeline" : "bullets",
+          duration: Math.max(5, Math.round(sc.endSec - sc.startSec)),
+          title: sc.headline,
+          subtitle: sc.highlightWord || subject,
+          icon: "bulb",
+          speaker_notes: sc.subtitle || sc.keywords.join(" — "),
+          content: {
+            bullets: sc.keywords,
+            steps: sc.arrowFlow?.length ? sc.arrowFlow : sc.keywords,
+            sceneBgUrl: sc.customImageUrl || undefined,
+          },
+        })),
+      ];
+      localStorage.setItem(
+        "ostaz_pdf_pptx_draft_v3",
+        JSON.stringify({
+          deckTitle: lessonTitle || scenes[0]?.headline || "عرض شرح صوتي",
+          deckSummary: `عرض بوربوينت محوّل تلقائياً من شرحك الصوتي (${scenes.length} مشهد).`,
+          subject,
+          grade: "الثالث الإعدادي",
+          brandName,
+          slides: builtSlides,
+        })
+      );
+      router.push("/pdf-to-pptx?from=whiteboard");
+    } catch {
+      setErrMsg("تعذر تحويل الشرح الصوتي إلى عرض بوربوينت.");
+    }
+  }
+
   async function handleExportVideo() {
     const canvas = canvasRef.current;
     const el = audioRef.current;
@@ -308,10 +363,34 @@ export default function VoiceWhiteboardPage() {
         await audioCtxRef.current.resume();
       }
       if (!audioSourceRef.current) {
-        audioSourceRef.current = audioCtxRef.current.createMediaElementSource(el);
-        audioDestRef.current = audioCtxRef.current.createMediaStreamDestination();
-        audioSourceRef.current.connect(audioDestRef.current);
-        audioSourceRef.current.connect(audioCtxRef.current.destination);
+        const ctxA = audioCtxRef.current;
+        audioSourceRef.current = ctxA.createMediaElementSource(el);
+        audioDestRef.current = ctxA.createMediaStreamDestination();
+        if (studioVoiceClean) {
+          // Real Broadcast Studio Voice Mastering (ZERO background music)
+          const hp = ctxA.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.value = 85;
+          const presence = ctxA.createBiquadFilter();
+          presence.type = "peaking";
+          presence.frequency.value = 3200;
+          presence.Q.value = 1.1;
+          presence.gain.value = 3.5;
+          const comp = ctxA.createDynamicsCompressor();
+          comp.threshold.value = -20;
+          comp.knee.value = 18;
+          comp.ratio.value = 3.5;
+          comp.attack.value = 0.005;
+          comp.release.value = 0.15;
+          audioSourceRef.current.connect(hp);
+          hp.connect(presence);
+          presence.connect(comp);
+          comp.connect(audioDestRef.current);
+          comp.connect(ctxA.destination);
+        } else {
+          audioSourceRef.current.connect(audioDestRef.current);
+          audioSourceRef.current.connect(ctxA.destination);
+        }
       }
 
       const canvasStream = canvas.captureStream(30);
@@ -423,7 +502,7 @@ export default function VoiceWhiteboardPage() {
                 وايت بورد أنيميشن بصوتك
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
-                v12.0
+                v13.0
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -432,6 +511,15 @@ export default function VoiceWhiteboardPage() {
           </div>
         </div>
         {scenes.length > 0 && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleConvertToPowerPoint}
+              className="px-3 py-2 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-200 font-black text-xs hidden sm:flex items-center gap-1"
+              title="حوّل نفس الشرح الصوتي لعرض بوربوينت جاهز للتنزيل"
+            >
+              <span>📊 حوّله لبوربوينت</span>
+            </button>
           <button
             type="button"
             onClick={handleExportVideo}
@@ -450,6 +538,7 @@ export default function VoiceWhiteboardPage() {
               </>
             )}
           </button>
+          </div>
         )}
       </header>
 
@@ -536,6 +625,52 @@ export default function VoiceWhiteboardPage() {
             >
               🎥 كاميرا Pan & Zoom: {cameraZoom ? "مفعّلة" : "متوقفة"}
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                setTransitionMode((m) =>
+                  m === "eraser" ? "slide_pan" : m === "slide_pan" ? "fade" : "eraser"
+                )
+              }
+              className="px-3 py-1.5 rounded-xl text-[11px] font-black border bg-purple-500/20 border-purple-400/50 text-purple-200"
+            >
+              {transitionMode === "eraser"
+                ? "🧽 انتقال: مسح بالبشورة"
+                : transitionMode === "slide_pan"
+                ? "🎬 انتقال: سحب السبورة"
+                : "✨ انتقال: ناعم"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPenStyle((s) => (s === "marker" ? "highlighter" : "marker"))}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                penStyle === "highlighter"
+                  ? "bg-yellow-400/20 border-yellow-400 text-yellow-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-300"
+              }`}
+            >
+              {penStyle === "highlighter" ? "✨ هايلايتر فوسفوري" : "🖊️ ماركر سبورة"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioVoiceClean((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                studioVoiceClean
+                  ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-400"
+              }`}
+            >
+              🎙️ تنقية صوت استوديو: {studioVoiceClean ? "مفعّلة" : "عادي"}
+            </button>
+            {scenes.length > 0 && (
+              <button
+                type="button"
+                onClick={handleConvertToPowerPoint}
+                className="sm:hidden px-3 py-1.5 rounded-xl text-[11px] font-black border bg-amber-400/20 border-amber-400 text-amber-200"
+              >
+                📊 حوّل لبوربوينت (.pptx)
+              </button>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <input

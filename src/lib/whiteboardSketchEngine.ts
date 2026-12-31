@@ -455,6 +455,8 @@ export function renderVoiceWhiteboardFrame(params: {
   showHand: boolean;
   showSubtitles: boolean;
   cameraZoom?: boolean;
+  transitionMode?: "eraser" | "slide_pan" | "fade";
+  penStyle?: "marker" | "highlighter";
 }) {
   const {
     ctx,
@@ -548,7 +550,45 @@ export function renderVoiceWhiteboardFrame(params: {
   }
   const scene = scenes[sceneIdx];
   const sceneDur = Math.max(0.8, scene.endSec - scene.startSec);
-  const p = Math.max(0, Math.min(1, (currentSec - scene.startSec) / sceneDur));
+  const sceneElapsed = Math.max(0, currentSec - scene.startSec);
+  const p = Math.max(0, Math.min(1, sceneElapsed / sceneDur));
+  const transMode = params.transitionMode || "eraser";
+
+  // Real Whiteboard Scene Transition (first 0.42s of every scene after scene 0)
+  if (sceneIdx > 0 && sceneElapsed < 0.42) {
+    const tp = sceneElapsed / 0.42;
+    if (transMode === "slide_pan") {
+      const slideOffset = (1 - tp) * (1 - tp) * W * 0.22;
+      ctx.translate(-slideOffset, 0);
+      ctx.globalAlpha = Math.min(1, 0.25 + tp * 0.75);
+    } else if (transMode === "eraser") {
+      // Sweeping Whiteboard Eraser Animation!
+      const sweepX = W * (1 - tp);
+      const sweepY = H * (0.22 + 0.52 * Math.sin(tp * Math.PI * 2));
+      ctx.save();
+      ctx.fillStyle = palette.bg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.translate(sweepX, sweepY);
+      ctx.rotate(-0.22);
+      ctx.fillStyle = "#1E293B";
+      ctx.beginPath();
+      ctx.roundRect(-64, -26, 128, 34, 10);
+      ctx.fill();
+      ctx.fillStyle = "#F59E0B";
+      ctx.beginPath();
+      ctx.roundRect(-60, 8, 120, 14, 5);
+      ctx.fill();
+      ctx.fillStyle = isDark ? "rgba(255,255,255,0.16)" : "rgba(148,163,184,0.22)";
+      ctx.beginPath();
+      ctx.ellipse(55, 16, 46, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.restore();
+      return;
+    } else {
+      ctx.globalAlpha = Math.min(1, tp);
+    }
+  }
 
   let activePen: { x: number; y: number; color: string } | null = null;
 
@@ -581,6 +621,14 @@ export function renderVoiceWhiteboardFrame(params: {
   // Hand-drawn wavy marker underline under headline
   const titleW = Math.min(720, ctx.measureText(fullTitle).width + 20);
   const lineP = Math.min(1, Math.max(0, (p - 0.1) / 0.12));
+  if (params.penStyle === "highlighter" && lineP > 0) {
+    ctx.save();
+    ctx.fillStyle = isDark ? "rgba(250, 204, 21, 0.22)" : "rgba(254, 240, 138, 0.72)";
+    ctx.beginPath();
+    ctx.roundRect(titleX - titleW * lineP, titleY + 6, titleW * lineP, 48, 10);
+    ctx.fill();
+    ctx.restore();
+  }
   if (lineP > 0) {
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 5;
