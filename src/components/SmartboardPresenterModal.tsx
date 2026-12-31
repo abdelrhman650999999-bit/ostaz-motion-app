@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, X, Mic, Square, Eraser, Undo2, Eye, EyeOff } from "lucide-react";
+import { AVATAR_STYLE_OPTIONS, AvatarStyle, drawTeacherAvatar } from "@/lib/teacherAvatarEngine";
 
 type ToolMode = "laser" | "pen" | "highlighter";
 
@@ -65,6 +66,9 @@ export default function SmartboardPresenterModal({
   const [penColor, setPenColor] = useState("#EF4444");
   const [showNotes, setShowNotes] = useState(true);
   const [revealQuiz, setRevealQuiz] = useState(false);
+  const [avatarStyle, setAvatarStyle] = useState<AvatarStyle>("classic");
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const freqBufRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
 
   // Per-slide ink persistence so teacher can flip back and forth without losing notes
   const strokesMapRef = useRef<Record<number, InkStroke[]>>({});
@@ -173,6 +177,27 @@ export default function SmartboardPresenterModal({
           for (const st of list) drawStroke(st);
           if (activeStrokeRef.current) drawStroke(activeStrokeRef.current);
 
+          // 3.5 Live Lip-Sync Animated Teacher Avatar (reacts to live mic while recording)
+          if (avatarStyle !== "none") {
+            let energy = 0;
+            if (analyserRef.current && freqBufRef.current) {
+              analyserRef.current.getByteFrequencyData(freqBufRef.current);
+              let s = 0;
+              for (let b = 0; b < 14; b++) s += freqBufRef.current[b];
+              energy = Math.min(1, s / (14 * 155));
+            }
+            drawTeacherAvatar({
+              ctx,
+              cx: 86,
+              cy: H - 86,
+              radius: 56,
+              style: avatarStyle,
+              voiceEnergy: energy,
+              timeSec: performance.now() / 1000,
+              isDarkBoard: true,
+            });
+          }
+
           // 4. Glowing Red Laser Pointer with Fading Comet Trail (650ms decay)
           const now = performance.now();
           laserTrailRef.current = laserTrailRef.current.filter((pt) => now - pt.t < 650);
@@ -212,7 +237,7 @@ export default function SmartboardPresenterModal({
       alive = false;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [selectedIdx, currentSlide, deckTitle, activeTheme, revealQuiz]);
+  }, [selectedIdx, currentSlide, deckTitle, activeTheme, revealQuiz, avatarStyle]);
 
   // Cleanup recorder on unmount
   useEffect(() => {
@@ -305,11 +330,16 @@ export default function SmartboardPresenterModal({
       const comp = ctxA.createDynamicsCompressor();
       comp.threshold.value = -20;
       comp.ratio.value = 3.5;
+      const analyser = ctxA.createAnalyser();
+      analyser.fftSize = 64;
+      analyserRef.current = analyser;
+      freqBufRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       const dest = ctxA.createMediaStreamDestination();
       src.connect(hp);
       hp.connect(presence);
       presence.connect(comp);
-      comp.connect(dest);
+      comp.connect(analyser);
+      analyser.connect(dest);
 
       const videoStream = canvas.captureStream(30);
       const combined = new MediaStream([
@@ -437,6 +467,18 @@ export default function SmartboardPresenterModal({
           >
             <Undo2 className="w-4 h-4" />
           </button>
+          <select
+            value={avatarStyle}
+            onChange={(e) => setAvatarStyle(e.target.value as AvatarStyle)}
+            className="px-2 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-black text-[11px]"
+            title="شخصية المدرس المتحركة"
+          >
+            {AVATAR_STYLE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id} className="bg-[#0b1120] text-white">
+                {opt.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={handleClear}

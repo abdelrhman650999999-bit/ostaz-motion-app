@@ -1,3 +1,6 @@
+import { AvatarStyle, drawTeacherAvatar } from "./teacherAvatarEngine";
+import { drawLiveAnimatedVisual, isLiveVisualType, LIVE_VISUAL_OPTIONS } from "./animatedVisualsEngine";
+
 /**
  * Real-Time Progressive Hand-Drawing Whiteboard Animation Engine (v127 / v10.0)
  * 1280x720 HD, 16 custom stroke-by-stroke educational sketches, illustrated marker hand tracking,
@@ -19,6 +22,7 @@ export interface VoiceWhiteboardScene {
 export type WhiteboardSurface = "whiteboard" | "notebook" | "chalkboard";
 
 export const SKETCH_OPTIONS: Array<{ id: string; label: string }> = [
+  ...LIVE_VISUAL_OPTIONS,
   { id: "egypt_pyramids", label: "الأهرامات والتاريخ" },
   { id: "nile_river", label: "نهر النيل والزراعة" },
   { id: "suez_canal", label: "قناة السويس والسفن" },
@@ -459,6 +463,7 @@ export function renderVoiceWhiteboardFrame(params: {
   penStyle?: "marker" | "highlighter";
   showWaveform?: boolean;
   audioLevels?: number[];
+  avatarStyle?: AvatarStyle;
 }) {
   const {
     ctx,
@@ -723,10 +728,35 @@ export function renderVoiceWhiteboardFrame(params: {
   const strokes = getSketchStrokes(scene.sketchType);
   const sketchP = Math.max(0, Math.min(1, (p - 0.14) / 0.44));
   const totalStrokes = strokes.length;
+  const isLiveViz = !customImg && isLiveVisualType(scene.sketchType);
+
+  if (isLiveViz) {
+    const liveTip = drawLiveAnimatedVisual({
+      ctx,
+      sketchType: scene.sketchType,
+      boxX: sketchBoxX,
+      boxY: sketchBoxY,
+      boxSize: sketchSize,
+      progress: sketchP,
+      timeSec: currentSec,
+      keywords: scene.keywords || [],
+      arrowFlow: scene.arrowFlow,
+      palette: {
+        ink: palette.ink,
+        sub: palette.sub,
+        accent: palette.accent,
+        blue: palette.blue,
+        green: palette.green,
+        red: palette.red,
+        isDark,
+      },
+    });
+    if (liveTip) activePen = liveTip;
+  }
 
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  for (let i = 0; i < totalStrokes; i++) {
+  for (let i = 0; i < (isLiveViz ? 0 : totalStrokes); i++) {
     const sStart = i / totalStrokes;
     const sEnd = (i + 1) / totalStrokes;
     const sp = Math.max(0, Math.min(1, (sketchP - sStart) / Math.max(0.001, sEnd - sStart)));
@@ -967,6 +997,30 @@ export function renderVoiceWhiteboardFrame(params: {
   const globalP = totalDuration > 0 ? Math.min(1, currentSec / totalDuration) : 0;
   ctx.fillStyle = palette.accent;
   ctx.fillRect(0, H - 6, W * globalP, 6);
+
+  // 9.5 Live Lip-Sync Animated Teacher Avatar (v16.0)
+  if (params.avatarStyle && params.avatarStyle !== "none") {
+    let voiceEnergy = 0;
+    if (params.audioLevels && params.audioLevels.length > 0) {
+      const avg = params.audioLevels.slice(0, 12).reduce((a, b) => a + b, 0) / Math.min(12, params.audioLevels.length);
+      voiceEnergy = Math.min(1, avg * 1.45);
+    } else if (currentSec > 0.05) {
+      voiceEnergy = 0.22 + 0.35 * Math.abs(Math.sin(currentSec * 8.2) * Math.cos(currentSec * 3.7));
+    }
+    const avR = isVertical ? 54 : 62;
+    const avX = isVertical ? 82 : 90;
+    const avY = isVertical ? H - 150 : H - 148;
+    drawTeacherAvatar({
+      ctx,
+      cx: avX,
+      cy: avY,
+      radius: avR,
+      style: params.avatarStyle,
+      voiceEnergy,
+      timeSec: currentSec,
+      isDarkBoard: isDark,
+    });
+  }
 
   // 10. Illustrated Drawing Hand Tracking Active Pen Tip with Paper-Depth Shadow
   if (showHand && activePen) {

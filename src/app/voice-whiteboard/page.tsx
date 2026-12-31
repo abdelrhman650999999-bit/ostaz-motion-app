@@ -17,6 +17,7 @@ import {
   Subtitles,
   RotateCcw,
 } from "lucide-react";
+import { AVATAR_STYLE_OPTIONS, AvatarStyle } from "@/lib/teacherAvatarEngine";
 import {
   renderLessonSummaryPoster,
   renderVoiceWhiteboardFrame,
@@ -39,6 +40,7 @@ export default function VoiceWhiteboardPage() {
   const [penStyle, setPenStyle] = useState<"marker" | "highlighter">("marker");
   const [studioVoiceClean, setStudioVoiceClean] = useState(true);
   const [showWaveform, setShowWaveform] = useState(true);
+  const [avatarStyle, setAvatarStyle] = useState<AvatarStyle>("classic");
   const [generatingAiArt, setGeneratingAiArt] = useState(false);
   const [teleSlides, setTeleSlides] = useState<Array<{ title: string; notes: string }>>([]);
   const [teleIdx, setTeleIdx] = useState(0);
@@ -123,8 +125,9 @@ export default function VoiceWhiteboardPage() {
       penStyle,
       showWaveform,
       audioLevels: liveLevels,
+      avatarStyle,
     });
-  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom, transitionMode, penStyle, showWaveform]);
+  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom, transitionMode, penStyle, showWaveform, avatarStyle]);
 
   // Animation loop synced strictly to the teacher's real voice audio clock
   useEffect(() => {
@@ -475,6 +478,7 @@ export default function VoiceWhiteboardPage() {
               penStyle,
               showWaveform,
               audioLevels: expLevels,
+              avatarStyle,
             });
           }
           setCurrentSec(el.currentTime);
@@ -624,7 +628,7 @@ export default function VoiceWhiteboardPage() {
                 وايت بورد أنيميشن بصوتك
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
-                v15.0
+                v16.0
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -803,6 +807,18 @@ export default function VoiceWhiteboardPage() {
             >
               〰️ موجات الصوت: {showWaveform ? "مفعّلة" : "مخفية"}
             </button>
+            <select
+              value={avatarStyle}
+              onChange={(e) => setAvatarStyle(e.target.value as AvatarStyle)}
+              className="px-2.5 py-1.5 rounded-xl text-[11px] font-black border bg-indigo-500/20 border-indigo-400/50 text-indigo-200 focus:outline-none"
+              title="شخصية المدرس المتحركة المتزامنة مع صوتك"
+            >
+              {AVATAR_STYLE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className="bg-[#0b1120] text-white">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
             {scenes.length > 0 && (
               <button
                 type="button"

@@ -8,6 +8,7 @@ import { exportLessonToPPTX } from "@/lib/pptxExport";
 import { renderStorybookSlideHD } from "@/lib/storybookSlideRenderer";
 import { buildInteractiveHtmlLesson } from "@/lib/interactiveHtmlLessonExporter";
 import SmartboardPresenterModal from "@/components/SmartboardPresenterModal";
+import SlideVoiceStudioModal from "@/components/SlideVoiceStudioModal";
 import { renderCarouselSlidePNG } from "@/lib/carouselExport";
 import { STUDIO_FONTS } from "@/lib/studioThemes";
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
@@ -353,6 +354,7 @@ export default function PdfToPptxPage() {
   const [showPresenterNotes, setShowPresenterNotes] = useState(true);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [promoModalOpen, setPromoModalOpen] = useState(false);
+  const [voiceStudioOpen, setVoiceStudioOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const activeTheme = DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
@@ -1543,7 +1545,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v15.0
+                  v16.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1929,6 +1931,14 @@ export default function PdfToPptxPage() {
                   >
                     <Printer className="w-4 h-4" />
                     طباعة A4
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceStudioOpen(true)}
+                    className="px-3.5 py-2.5 rounded-xl bg-gradient-to-l from-amber-400 to-yellow-500 text-slate-950 hover:brightness-110 font-black text-xs flex items-center gap-1.5 shadow-lg"
+                    title="سجّل صوتك على كل شريحة لوحدها وجمّع الفيديو كامل بالانتقالات السينمائية 3D وشخصية المدرس"
+                  >
+                    <span>🎬 تسجيل شريحة بشريحة + مونتاج 3D</span>
                   </button>
                   <button
                     type="button"
@@ -3023,6 +3033,19 @@ export default function PdfToPptxPage() {
           </section>
         )}
       </main>
+
+      {voiceStudioOpen && slides.length > 0 && (
+        <SlideVoiceStudioModal
+          slides={slides}
+          deckTitle={deckTitle}
+          subject={subject}
+          grade={grade}
+          brandName={brandName}
+          fontFamily={activeFont.canvasFont}
+          themeId={activeTheme.id}
+          onClose={() => setVoiceStudioOpen(false)}
+        />
+      )}
 
       {presenterOpen && currentSlide && (
         <SmartboardPresenterModal
