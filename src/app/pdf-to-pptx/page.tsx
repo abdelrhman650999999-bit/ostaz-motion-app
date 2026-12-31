@@ -791,6 +791,42 @@ export default function PdfToPptxPage() {
     }
   }
 
+  function handleUploadSlideImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !currentSlide) return;
+    if (!file.type.startsWith("image/")) {
+      setErrMsg("اختر ملف صورة صالح (JPG / PNG / WebP).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      if (!dataUrl.startsWith("data:image")) return;
+      setSlides((prev) =>
+        prev.map((s, idx) =>
+          idx === selectedIdx
+            ? { ...s, content: { ...(s.content || {}), sceneBgUrl: dataUrl } }
+            : s
+        )
+      );
+      setOkMsg("تم إدراج الصورة/الخريطة داخل إطار الشرح بنجاح!");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleClearSlideImage() {
+    if (!currentSlide) return;
+    setSlides((prev) =>
+      prev.map((s, idx) => {
+        if (idx !== selectedIdx) return s;
+        const nextContent = { ...(s.content || {}) };
+        delete nextContent.sceneBgUrl;
+        return { ...s, content: nextContent };
+      })
+    );
+  }
+
   async function handleAiRewrite(
     instruction: "shorten" | "expand" | "compare" | "mindmap" | "table" | "quiz"
   ) {
@@ -799,19 +835,16 @@ export default function PdfToPptxPage() {
     setErrMsg(null);
     setOkMsg(null);
     try {
-      const res = await fetch("/api/ai/pdf-to-pptx", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await fetchPptxApi(
+        {
           action: "rewrite",
           slide: currentSlide,
           instruction,
           dialect,
           subject,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "تعذر تعديل الشريحة بالـ AI.");
+        },
+        "تعديل الشريحة بالذكاء الاصطناعي"
+      );
       if (data?.slide) {
         setSlides((prev) =>
           prev.map((s, i) => (i === selectedIdx ? { ...(data.slide as DeckSlide), id: s.id, order_index: s.order_index } : s))
@@ -1347,7 +1380,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v10.3
+                  v11.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1869,14 +1902,7 @@ export default function PdfToPptxPage() {
                         alt={currentSlide.title}
                         className="w-full h-full object-cover"
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateSingle3DScene(selectedIdx)}
-                        disabled={generatingOneScene}
-                        className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-amber-600 border border-white/20 text-white text-[10px] font-bold shadow-lg disabled:opacity-50"
-                      >
-                        {generatingOneScene ? "جاري الرسم..." : "🎨 رسمة شرح جديدة"}
-                      </button>
+
                     </div>
                   )}
                   {typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image") && (
@@ -2219,6 +2245,42 @@ export default function PdfToPptxPage() {
                     <span>{brandName}</span>
                     <span>{grade}</span>
                   </div>
+                </div>
+
+                {/* Dedicated Visual Media Bar (Zero Overlap on Slide Title!) */}
+                <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl px-3 py-2.5 flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateSingle3DScene(selectedIdx)}
+                      disabled={generatingOneScene}
+                      className="px-3 py-1.5 rounded-xl bg-gradient-to-l from-amber-500/25 to-orange-500/20 hover:from-amber-500/35 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {generatingOneScene ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>🎨</span>}
+                      <span>{generatingOneScene ? "جاري توليد الرسمة..." : "رسمة شرح AI جديدة"}</span>
+                    </button>
+                    <label className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 text-xs font-black flex items-center gap-1.5 cursor-pointer">
+                      <span>🖼️ ارفع خريطة / صورة</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadSlideImage}
+                        className="hidden"
+                      />
+                    </label>
+                    {typeof c.sceneBgUrl === "string" && c.sceneBgUrl.startsWith("data:image") && (
+                      <button
+                        type="button"
+                        onClick={handleClearSlideImage}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/20 border border-slate-700 text-slate-300 hover:text-rose-200 text-[11px] font-bold"
+                      >
+                        ✕ إزالة الرسمة
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-400">
+                    شريحة {selectedIdx + 1} من {slides.length}
+                  </span>
                 </div>
 
                 {/* Slide Controls & AI Magic Bar */}

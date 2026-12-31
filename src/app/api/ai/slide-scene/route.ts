@@ -17,6 +17,7 @@ interface SlideVisualInput {
   bullets: string[];
   speakerNotes: string;
   imagePrompt: string;
+  isLight?: boolean;
 }
 
 /**
@@ -48,7 +49,12 @@ Notes: ${(input.speakerNotes || "").slice(0, 220)}
 Rules:
 - Visually depict the exact phenomenon, place, historical event, scientific process, or comparison from the slide.
 - NO books, NO classrooms, NO random cartoons.
-- Style: Clean 3D isometric cutaway educational illustration, vivid studio lighting, deep navy/clean backdrop.
+- Style: ${
+    input.isLight
+      ? "Bright, sunlit editorial infographic 3D illustration (DK Eyewitness / National Geographic style), crisp warm ivory white studio background (#FFFBF5), vibrant teal, amber, coral and royal blue accents, soft clean shadows."
+      : "Clean 3D isometric cutaway educational illustration (Apple Keynote / Kurzgesagt style), cinematic midnight studio lighting, deep navy backdrop, glowing gold and cyan highlights."
+  }
+- STRICTLY AVOID generic abstract neon tech cubes or glowing sci-fi grids; depict REAL concrete educational visuals matching the topic (maps, landscapes, historical monuments, population charts, ecosystems, lab diagrams).
 - End with: "strictly NO text, NO letters, NO numbers, NO watermark."
 - Output ONLY the English prompt sentence.`;
 
@@ -197,7 +203,11 @@ Visual Concept: ${directedPrompt}
 
 STRICT RULES:
 1. Return ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">...</svg> — NO markdown fences, NO explanation.
-2. Use <defs> gradients, deep navy background (#0B1226 to #172554), gold (#FBBF24), sky cyan (#38BDF8), emerald (#34D399), coral (#FB7185).
+2. Use <defs> gradients: ${
+    input.isLight
+      ? "warm editorial ivory background (#FFFDF8 to #FEF3C7), deep navy ink (#1E293B), warm amber (#EA580C), teal (#0D9488), royal blue (#2563EB), soft gold (#F59E0B)"
+      : "deep navy background (#0B1226 to #172554), gold (#FBBF24), sky cyan (#38BDF8), emerald (#34D399), coral (#FB7185)"
+  }.
 3. Draw 12 to 18 crisp, meaningful vector shapes/paths illustrating the EXACT topic (e.g., fertile river valley + houses vs arid mountains for population, canal + ships + pyramids for Egypt history, solar/factories/wheat for economy, DNA/atoms/planets for science, geometric shapes/arrows for concepts).
 4. ZERO <text> elements, NO external links, NO <script>. Keep SVG compact and well-formed.`;
 

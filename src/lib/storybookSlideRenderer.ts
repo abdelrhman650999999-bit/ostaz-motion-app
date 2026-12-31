@@ -639,11 +639,11 @@ export async function renderStorybookSlideHD(params: {
       const fr = 32;
 
       ctx.save();
-      ctx.shadowColor = baseTheme.isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(0, 0, 0, 0.65)";
-      ctx.shadowBlur = 42;
-      ctx.shadowOffsetY = 18;
+      ctx.shadowColor = baseTheme.isLight ? "rgba(180, 83, 9, 0.16)" : "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = baseTheme.isLight ? 34 : 42;
+      ctx.shadowOffsetY = 16;
       drawRoundRect(ctx, fx, fy, fw, fh, fr);
-      ctx.fillStyle = "#090F1E";
+      ctx.fillStyle = baseTheme.isLight ? "#FFFFFF" : "#090F1E";
       ctx.fill();
       ctx.restore();
 
@@ -655,11 +655,11 @@ export async function renderStorybookSlideHD(params: {
       const fdh = bgImg.height * fScale;
       ctx.drawImage(bgImg, fx + (fw - fdw) / 2, fy + (fh - fdh) / 2, fdw, fdh);
 
-      const footGrad = ctx.createLinearGradient(fx, fy + fh - 130, fx, fy + fh);
-      footGrad.addColorStop(0, "rgba(7, 12, 26, 0)");
-      footGrad.addColorStop(1, "rgba(7, 12, 26, 0.82)");
+      const footGrad = ctx.createLinearGradient(fx, fy + fh - 120, fx, fy + fh);
+      footGrad.addColorStop(0, baseTheme.isLight ? "rgba(255, 251, 245, 0)" : "rgba(7, 12, 26, 0)");
+      footGrad.addColorStop(1, baseTheme.isLight ? "rgba(30, 27, 75, 0.58)" : "rgba(7, 12, 26, 0.78)");
       ctx.fillStyle = footGrad;
-      ctx.fillRect(fx, fy + fh - 130, fw, 130);
+      ctx.fillRect(fx, fy + fh - 120, fw, 120);
 
       const glare = ctx.createLinearGradient(fx, fy, fx + fw * 0.65, fy + fh * 0.4);
       glare.addColorStop(0, "rgba(255, 255, 255, 0.16)");
@@ -1088,14 +1088,15 @@ export async function renderStorybookSlideHD(params: {
         radius: 22,
       });
 
-      drawAutoFitArabicText(ctx, step, cxCard + 22, cardY + 26, cardW - 44, cardH - 48, {
+      drawAutoFitArabicText(ctx, step, cxCard + 26, cardY + 28, cardW - 52, cardH - 56, {
         fontFamily,
-        maxSize: 25,
-        minSize: 16,
+        maxSize: 30,
+        minSize: 18,
         maxLines: 5,
         color: activeTheme.ink,
         align: "center",
         weight: "800",
+        highlightColor: col,
       });
     });
 
@@ -1653,6 +1654,7 @@ export async function renderStorybookSlideHD(params: {
   ctx.textAlign = "right";
   ctx.fillText(brandName || "أستاذ موشن PRO", W - 74, H - 28);
 
+  ctx.direction = "ltr";
   ctx.textAlign = "left";
   ctx.fillStyle = activeTheme.accent;
   ctx.fillText(
