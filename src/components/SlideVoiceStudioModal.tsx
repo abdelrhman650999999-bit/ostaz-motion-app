@@ -62,8 +62,8 @@ export default function SlideVoiceStudioModal({
     renderStorybookSlideHD({
       slide: curSlide,
       idx: activeIdx,
-      total: slides.length,
-      deckTitle,
+      totalSlides: slides.length,
+      lessonTitle: deckTitle || "عرض باوربوينت",
       subject,
       grade,
       brandName,
@@ -164,8 +164,8 @@ export default function SlideVoiceStudioModal({
         const dataUrl = await renderStorybookSlideHD({
           slide: slides[i],
           idx: i,
-          total: slides.length,
-          deckTitle,
+          totalSlides: slides.length,
+          lessonTitle: deckTitle || "عرض باوربوينت",
           subject,
           grade,
           brandName,
@@ -202,7 +202,7 @@ export default function SlideVoiceStudioModal({
       comp.ratio.value = 3.5;
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 64;
-      const freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      const freqBuf = new Uint8Array(analyser.frequencyBinCount);
       const dest = audioCtx.createMediaStreamDestination();
 
       hp.connect(presence);

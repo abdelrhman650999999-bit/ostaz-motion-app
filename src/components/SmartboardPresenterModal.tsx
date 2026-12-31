@@ -68,7 +68,7 @@ export default function SmartboardPresenterModal({
   const [revealQuiz, setRevealQuiz] = useState(false);
   const [avatarStyle, setAvatarStyle] = useState<AvatarStyle>("classic");
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const freqBufRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const freqBufRef = useRef<Uint8Array | null>(null);
 
   // Per-slide ink persistence so teacher can flip back and forth without losing notes
   const strokesMapRef = useRef<Record<number, InkStroke[]>>({});
@@ -333,7 +333,7 @@ export default function SmartboardPresenterModal({
       const analyser = ctxA.createAnalyser();
       analyser.fftSize = 64;
       analyserRef.current = analyser;
-      freqBufRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      freqBufRef.current = new Uint8Array(analyser.frequencyBinCount);
       const dest = ctxA.createMediaStreamDestination();
       src.connect(hp);
       hp.connect(presence);

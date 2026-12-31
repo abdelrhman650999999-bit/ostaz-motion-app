@@ -96,7 +96,7 @@ export default function VoiceWhiteboardPage() {
   const audioSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const freqBufRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const freqBufRef = useRef<Uint8Array | null>(null);
 
   // Draw frame whenever time/settings/scenes change
   useEffect(() => {
@@ -385,7 +385,7 @@ export default function VoiceWhiteboardPage() {
         analyser.fftSize = 64;
         analyser.smoothingTimeConstant = 0.78;
         analyserRef.current = analyser;
-        freqBufRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+        freqBufRef.current = new Uint8Array(analyser.frequencyBinCount);
         if (studioVoiceClean) {
           // Real Broadcast Studio Voice Mastering (ZERO background music)
           const hp = ctxA.createBiquadFilter();
