@@ -458,6 +458,7 @@ export function renderVoiceWhiteboardFrame(params: {
   transitionMode?: "eraser" | "slide_pan" | "fade";
   penStyle?: "marker" | "highlighter";
   showWaveform?: boolean;
+  audioLevels?: number[];
 }) {
   const {
     ctx,
@@ -602,16 +603,22 @@ export function renderVoiceWhiteboardFrame(params: {
 
   if (params.showWaveform !== false) {
     ctx.save();
-    const bars = 20;
+    const bars = 22;
     const baseX = 112;
     const baseY = 36;
+    const liveLevels = params.audioLevels;
     for (let b = 0; b < bars; b++) {
-      const wave = Math.abs(Math.sin(currentSec * 7.5 + b * 0.65) * Math.cos(currentSec * 3.1 + b * 0.32));
-      const bh = 5 + wave * 18;
+      let amp = 0;
+      if (liveLevels && liveLevels.length > 0) {
+        amp = Math.min(1, Math.max(0.06, liveLevels[b % liveLevels.length]));
+      } else {
+        amp = Math.abs(Math.sin(currentSec * 7.5 + b * 0.65) * Math.cos(currentSec * 3.1 + b * 0.32));
+      }
+      const bh = 5 + amp * 22;
       ctx.fillStyle = b % 3 === 0 ? palette.accent : palette.blue;
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 0.88;
       ctx.beginPath();
-      ctx.roundRect(baseX + b * 6, baseY - bh / 2, 3.5, bh, 2);
+      ctx.roundRect(baseX + b * 6, baseY - bh / 2, 3.8, bh, 2);
       ctx.fill();
     }
     ctx.restore();
@@ -664,13 +671,36 @@ export function renderVoiceWhiteboardFrame(params: {
   }
   ctx.restore();
 
-  // Optional Cinematic Pan & Zoom Camera (VideoScribe-style living board)
+  // Smart Director Camera Focus (VideoScribe-style dynamic tracking: Sketch -> Bullets -> Master Pullback)
   if (params.cameraZoom) {
-    const zoom = 1 + Math.sin(Math.min(1, p) * Math.PI) * 0.032;
-    const panX = (p - 0.5) * (H > W ? 10 : 18);
-    ctx.translate(W / 2 + panX, H / 2);
+    const ease = (t: number) => t * t * (3 - 2 * t);
+    let targetX = W * 0.5;
+    let targetY = H * 0.5;
+    let zoom = 1.0;
+    if (p < 0.16) {
+      const k = ease(p / 0.16);
+      zoom = 1 + 0.045 * k;
+      targetX = W * (0.5 + 0.05 * k);
+      targetY = H * (0.5 - 0.08 * k);
+    } else if (p < 0.52) {
+      const k = ease((p - 0.16) / 0.36);
+      zoom = 1.045 + 0.025 * Math.sin(k * Math.PI);
+      targetX = H > W ? W * 0.5 : W * (0.55 - 0.16 * k);
+      targetY = H > W ? H * (0.42 - 0.04 * k) : H * (0.44 + 0.04 * k);
+    } else if (p < 0.84) {
+      const k = ease((p - 0.52) / 0.32);
+      zoom = 1.045;
+      targetX = H > W ? W * 0.5 : W * (0.39 + 0.20 * k);
+      targetY = H > W ? H * (0.38 + 0.18 * k) : H * 0.48;
+    } else {
+      const k = ease((p - 0.84) / 0.16);
+      zoom = 1.045 - 0.045 * k;
+      targetX = W * 0.5 + (1 - k) * (H > W ? 0 : W * 0.09);
+      targetY = H * 0.5;
+    }
+    ctx.translate(W / 2, H / 2);
     ctx.scale(zoom, zoom);
-    ctx.translate(-W / 2, -H / 2);
+    ctx.translate(-targetX, -targetY);
   }
 
   const isVertical = H > W;
@@ -877,21 +907,59 @@ export function renderVoiceWhiteboardFrame(params: {
     }
   }
 
-  // 8. Live Synchronized Arabic Subtitle Bar
+  // 8. Word-by-Word Golden Karaoke Arabic Subtitle Bar (v15.0)
   if (showSubtitles && scene.subtitle) {
     ctx.save();
-    const barH = 54;
+    const barH = 58;
     const barY = H - barH - 18;
-    ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.88)" : "rgba(15, 23, 42, 0.86)";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
     ctx.beginPath();
-    ctx.roundRect(70, barY, W - 140, barH, 16);
+    ctx.roundRect(56, barY, W - 112, barH, 18);
     ctx.fill();
-    ctx.fillStyle = "#FEF08A";
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const words = scene.subtitle.trim().split(/\s+/).filter(Boolean);
+    const activeWordIdx = Math.min(words.length - 1, Math.floor(p * words.length));
     ctx.font = "800 22px Cairo, Tajawal, sans-serif";
-    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.direction = "rtl";
-    ctx.fillText(scene.subtitle, W / 2, barY + barH / 2, W - 180);
+
+    const maxBarTextW = W - 156;
+    const totalFullW = ctx.measureText(scene.subtitle).width;
+    if (words.length <= 1 || totalFullW > maxBarTextW) {
+      ctx.fillStyle = "#FEF08A";
+      ctx.textAlign = "center";
+      ctx.fillText(scene.subtitle, W / 2, barY + barH / 2, maxBarTextW);
+    } else {
+      const spaceW = ctx.measureText(" ").width + 4;
+      const widths = words.map((w) => ctx.measureText(w).width);
+      const sumW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, words.length - 1);
+      // RTL: draw from right to left centered around W/2
+      let cursorX = W / 2 + sumW / 2;
+      ctx.textAlign = "right";
+      for (let wi = 0; wi < words.length; wi++) {
+        const wText = words[wi];
+        const ww = widths[wi];
+        if (wi === activeWordIdx) {
+          ctx.save();
+          ctx.fillStyle = "#FBBF24";
+          ctx.beginPath();
+          ctx.roundRect(cursorX - ww - 8, barY + 10, ww + 16, barH - 20, 10);
+          ctx.fill();
+          ctx.fillStyle = "#0F172A";
+          ctx.font = "900 22px Cairo, Tajawal, sans-serif";
+          ctx.fillText(wText, cursorX, barY + barH / 2);
+          ctx.restore();
+          ctx.font = "800 22px Cairo, Tajawal, sans-serif";
+        } else {
+          ctx.fillStyle = wi < activeWordIdx ? "#F8FAFC" : "#94A3B8";
+          ctx.fillText(wText, cursorX, barY + barH / 2);
+        }
+        cursorX -= ww + spaceW;
+      }
+    }
     ctx.restore();
   }
 
@@ -900,9 +968,15 @@ export function renderVoiceWhiteboardFrame(params: {
   ctx.fillStyle = palette.accent;
   ctx.fillRect(0, H - 6, W * globalP, 6);
 
-  // 10. Illustrated Drawing Hand Tracking Active Pen Tip
+  // 10. Illustrated Drawing Hand Tracking Active Pen Tip with Paper-Depth Shadow
   if (showHand && activePen) {
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.28)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 6;
+    ctx.shadowOffsetY = 10;
     drawMarkerHand(ctx, activePen.x, activePen.y, activePen.color);
+    ctx.restore();
   }
 
   ctx.restore();

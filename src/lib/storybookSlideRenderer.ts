@@ -1458,6 +1458,14 @@ export async function renderStorybookSlideHD(params: {
   } else if (slide.layout === "stats") {
     const statsRaw = Array.isArray(c.stats) ? (c.stats as Record<string, unknown>[]) : [];
     const items = statsRaw.length ? statsRaw.slice(0, 4) : [{ value: "100%", label: titleStr }];
+    const parsedNums = items.map((st) => {
+      const norm = String(st.value || "")
+        .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+        .replace(/,/g, "");
+      const m = norm.match(/\d+(\.\d+)?/);
+      return m ? parseFloat(m[0]) : 0;
+    });
+    const maxNum = Math.max(0, ...parsedNums);
     const gap = 26;
     const cardW = (contentW - gap * (items.length - 1)) / items.length;
     items.forEach((st, i) => {
@@ -1502,15 +1510,31 @@ export async function renderStorybookSlideHD(params: {
       ctx.fill();
       ctx.restore();
 
-      drawAutoFitArabicText(ctx, String(st.label || ""), sx + 24, cardY + 222, cardW - 48, cardH - 246, {
+      drawAutoFitArabicText(ctx, String(st.label || ""), sx + 24, cardY + 216, cardW - 48, cardH - 274, {
         fontFamily,
-        maxSize: 26,
+        maxSize: 25,
         minSize: 16,
         maxLines: 3,
         color: activeTheme.ink,
         align: "center",
         weight: "700",
       });
+
+      // Data-Driven Proportional Mini-Bar Visual Meter (Bloomberg/McKinsey style)
+      if (maxNum > 0 && parsedNums[i] > 0) {
+        const ratio = Math.max(0.18, Math.min(1, parsedNums[i] / maxNum));
+        const barW = cardW - 64;
+        const barX = sx + 32;
+        const barY = cardY + cardH - 34;
+        ctx.save();
+        ctx.fillStyle = activeTheme.isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.10)";
+        drawRoundRect(ctx, barX, barY, barW, 10, 5);
+        ctx.fill();
+        ctx.fillStyle = col;
+        drawRoundRect(ctx, barX + barW * (1 - ratio), barY, barW * ratio, 10, 5);
+        ctx.fill();
+        ctx.restore();
+      }
     });
 
   // =========================================================================

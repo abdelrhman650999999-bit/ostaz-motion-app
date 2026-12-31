@@ -93,6 +93,8 @@ export default function VoiceWhiteboardPage() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const freqBufRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
 
   // Draw frame whenever time/settings/scenes change
   useEffect(() => {
@@ -100,6 +102,11 @@ export default function VoiceWhiteboardPage() {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    let liveLevels: number[] | undefined;
+    if (playing && analyserRef.current && freqBufRef.current) {
+      analyserRef.current.getByteFrequencyData(freqBufRef.current);
+      liveLevels = Array.from(freqBufRef.current.slice(0, 22)).map((v) => v / 255);
+    }
     renderVoiceWhiteboardFrame({
       ctx,
       W: canvas.width,
@@ -115,6 +122,7 @@ export default function VoiceWhiteboardPage() {
       transitionMode,
       penStyle,
       showWaveform,
+      audioLevels: liveLevels,
     });
   }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom, transitionMode, penStyle, showWaveform]);
 
@@ -370,6 +378,11 @@ export default function VoiceWhiteboardPage() {
         const ctxA = audioCtxRef.current;
         audioSourceRef.current = ctxA.createMediaElementSource(el);
         audioDestRef.current = ctxA.createMediaStreamDestination();
+        const analyser = ctxA.createAnalyser();
+        analyser.fftSize = 64;
+        analyser.smoothingTimeConstant = 0.78;
+        analyserRef.current = analyser;
+        freqBufRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
         if (studioVoiceClean) {
           // Real Broadcast Studio Voice Mastering (ZERO background music)
           const hp = ctxA.createBiquadFilter();
@@ -389,11 +402,13 @@ export default function VoiceWhiteboardPage() {
           audioSourceRef.current.connect(hp);
           hp.connect(presence);
           presence.connect(comp);
-          comp.connect(audioDestRef.current);
-          comp.connect(ctxA.destination);
+          comp.connect(analyser);
+          analyser.connect(audioDestRef.current);
+          analyser.connect(ctxA.destination);
         } else {
-          audioSourceRef.current.connect(audioDestRef.current);
-          audioSourceRef.current.connect(ctxA.destination);
+          audioSourceRef.current.connect(analyser);
+          analyser.connect(audioDestRef.current);
+          analyser.connect(ctxA.destination);
         }
       }
 
@@ -439,6 +454,11 @@ export default function VoiceWhiteboardPage() {
       await new Promise<void>((resolve) => {
         const pump = () => {
           if (ctx) {
+            let expLevels: number[] | undefined;
+            if (analyserRef.current && freqBufRef.current) {
+              analyserRef.current.getByteFrequencyData(freqBufRef.current);
+              expLevels = Array.from(freqBufRef.current.slice(0, 22)).map((v) => v / 255);
+            }
             renderVoiceWhiteboardFrame({
               ctx,
               W: canvas.width,
@@ -454,6 +474,7 @@ export default function VoiceWhiteboardPage() {
               transitionMode,
               penStyle,
               showWaveform,
+              audioLevels: expLevels,
             });
           }
           setCurrentSec(el.currentTime);
@@ -603,7 +624,7 @@ export default function VoiceWhiteboardPage() {
                 وايت بورد أنيميشن بصوتك
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
-                v14.0
+                v15.0
               </span>
             </div>
             <p className="text-[11px] text-slate-400">

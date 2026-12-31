@@ -6,6 +6,8 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { exportLessonToPPTX } from "@/lib/pptxExport";
 import { renderStorybookSlideHD } from "@/lib/storybookSlideRenderer";
+import { buildInteractiveHtmlLesson } from "@/lib/interactiveHtmlLessonExporter";
+import SmartboardPresenterModal from "@/components/SmartboardPresenterModal";
 import { renderCarouselSlidePNG } from "@/lib/carouselExport";
 import { STUDIO_FONTS } from "@/lib/studioThemes";
 import { CanvasSlide } from "@/components/WhiteboardCanvas";
@@ -1541,7 +1543,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v14.0
+                  v15.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1997,6 +1999,41 @@ export default function PdfToPptxPage() {
                     title="توليد صورة مصغرة احترافية لليوتيوب (1280x720 HD)"
                   >
                     <span>🖼️ صورة مصغرة يوتيوب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (slides.length === 0) return;
+                      const html = buildInteractiveHtmlLesson({
+                        deckTitle: deckTitle || slides[0]?.title || "درس تفاعلي",
+                        subject,
+                        grade,
+                        brandName,
+                        slides,
+                        theme: activeTheme,
+                      });
+                      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      const safe = (deckTitle || "ostaz-interactive-lesson").replace(/[\\/:*?"<>|]/g, "").slice(0, 40);
+                      a.href = url;
+                      a.download = `${safe}-interactive.html`;
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 3000);
+                      setOkMsg("🌐 تم تصدير الدرس التفاعلي HTML بنجاح! ابعته لطلابك على الواتساب يفتح بدون إنترنت مع اختبارات ودرجات!");
+                    }}
+                    className="px-3.5 py-2.5 rounded-xl bg-gradient-to-l from-indigo-500 to-cyan-500 text-white hover:brightness-110 font-black text-xs flex items-center gap-1.5 shadow-lg"
+                    title="تصدير ملف درس تفاعلي HTML للطلاب يفتح بدون إنترنت مع اختبارات ووضع اختبر نفسك"
+                  >
+                    <span>🌐 درس تفاعلي HTML للطلاب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPresenterOpen(true)}
+                    className="px-3.5 py-2.5 rounded-xl bg-gradient-to-l from-rose-500 to-orange-500 text-white hover:brightness-110 font-black text-xs flex items-center gap-1.5 shadow-lg"
+                    title="افتح السبورة التفاعلية بالليزر والقلم وسجّل الحصة فيديو HD بصوتك الآن"
+                  >
+                    <span>🔴 سبورة تفاعلية + تسجيل فيديو</span>
                   </button>
                   <button
                     type="button"
@@ -2988,171 +3025,16 @@ export default function PdfToPptxPage() {
       </main>
 
       {presenterOpen && currentSlide && (
-        <div
-          onTouchStart={(e) => {
-            presenterTouchXRef.current = e.touches[0]?.clientX ?? null;
-          }}
-          onTouchEnd={(e) => {
-            if (presenterTouchXRef.current === null) return;
-            const endX = e.changedTouches[0]?.clientX ?? presenterTouchXRef.current;
-            const dx = endX - presenterTouchXRef.current;
-            presenterTouchXRef.current = null;
-            if (Math.abs(dx) < 48) return;
-            if (dx > 0) {
-              setSelectedIdx((i) => Math.min(slides.length - 1, i + 1));
-            } else {
-              setSelectedIdx((i) => Math.max(0, i - 1));
-            }
-          }}
-          className="fixed inset-0 z-50 bg-[#050811] flex flex-col justify-between p-3 sm:p-6"
-        >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-black text-amber-300">
-                شريحة {selectedIdx + 1} / {slides.length}
-              </span>
-              <span className="text-slate-400 hidden sm:inline">• {deckTitle}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPresenterNotes((v) => !v)}
-                className="px-3 py-1.5 rounded-xl bg-[#16233d] border border-[#2a3f66] text-slate-200 font-bold"
-              >
-                {showPresenterNotes ? "إخفاء الملاحظات" : "إظهار الملاحظات"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresenterOpen(false)}
-                className="p-2 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-200"
-                title="إغلاق المعاينة"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 flex items-center justify-center py-4 min-h-0">
-            <div
-              style={{
-                backgroundColor: activeTheme.bgHex,
-                color: activeTheme.inkHex,
-                fontFamily: activeFont.canvasFont,
-              }}
-              className="w-full max-w-5xl aspect-video rounded-3xl border border-[#2a3f66] shadow-2xl p-6 sm:p-10 flex flex-col justify-between overflow-hidden"
-            >
-              <div className="flex items-center justify-between text-xs opacity-80">
-                <span style={{ color: activeTheme.accentHex }} className="font-black">
-                  {subject || brandName}
-                </span>
-                <span style={{ color: activeTheme.subHex }}>{grade}</span>
-              </div>
-              <div className="my-auto flex flex-col gap-3">
-                <h2 className="text-2xl sm:text-4xl font-black leading-tight">
-                  {currentSlide.title}
-                </h2>
-                {currentSlide.subtitle && (
-                  <p style={{ color: activeTheme.subHex }} className="text-sm sm:text-lg font-semibold">
-                    {currentSlide.subtitle}
-                  </p>
-                )}
-                {currentSlide.layout === "bullets" && (
-                  <ul className="flex flex-col gap-2 text-sm sm:text-xl mt-2">
-                    {((c.bullets as string[]) || []).map((b, i) => (
-                      <li key={i} className="flex items-start gap-2.5">
-                        <span
-                          style={{ backgroundColor: activeTheme.accentHex }}
-                          className="w-2.5 h-2.5 rounded-full mt-2 shrink-0"
-                        />
-                        <span>{b}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {currentSlide.layout === "rule" && (
-                  <div
-                    style={{
-                      backgroundColor: activeTheme.cardHex,
-                      borderRightColor: activeTheme.accentHex,
-                    }}
-                    className="rounded-2xl p-4 sm:p-6 border-r-4 text-base sm:text-2xl font-black"
-                  >
-                    {String(c.rule || "")}
-                  </div>
-                )}
-                {currentSlide.layout === "stats" && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-2">
-                    {((c.stats as Array<{ value: string; label: string }>) || []).map((st, i) => (
-                      <div
-                        key={i}
-                        style={{ backgroundColor: activeTheme.cardHex }}
-                        className="rounded-2xl p-4 text-center"
-                      >
-                        <div style={{ color: activeTheme.accentHex }} className="text-2xl sm:text-4xl font-black">
-                          {st.value}
-                        </div>
-                        <div className="text-xs sm:text-sm opacity-85 mt-1">{st.label}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {currentSlide.layout === "quiz" && (
-                  <div className="flex flex-col gap-2 text-sm sm:text-xl mt-2">
-                    <div className="font-black">{String(c.quizQ || "")}</div>
-                    {((c.quizOpts as string[]) || []).map((opt, i) => (
-                      <div
-                        key={i}
-                        style={{ backgroundColor: activeTheme.cardHex }}
-                        className={`rounded-xl px-4 py-2 ${
-                          Number(c.quizCorrect) === i ? "ring-2 ring-emerald-400 font-black" : ""
-                        }`}
-                      >
-                        {opt}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center justify-between text-xs opacity-70">
-                <span>{brandName}</span>
-                <span>{selectedIdx + 1} / {slides.length}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2.5 max-w-5xl w-full mx-auto">
-            {showPresenterNotes && currentSlide.speaker_notes && (
-              <div className="rounded-2xl bg-[#111a2e] border border-[#2a3f66] px-4 py-2.5 text-xs sm:text-sm text-slate-200 max-h-24 overflow-y-auto leading-relaxed">
-                <span className="font-black text-amber-300 ml-1.5">ملاحظات المذيع:</span>
-                {currentSlide.speaker_notes}
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                disabled={selectedIdx === 0}
-                onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
-                className="px-5 py-2.5 rounded-2xl bg-[#16233d] border border-[#2a3f66] text-white font-black text-xs flex items-center gap-1.5 disabled:opacity-40"
-              >
-                <ArrowRight className="w-4 h-4" /> السابقة
-              </button>
-              <div className="flex-1 h-1.5 bg-[#1e2d4a] rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-all"
-                  style={{ width: `${Math.round(((selectedIdx + 1) / slides.length) * 100)}%` }}
-                />
-              </div>
-              <button
-                type="button"
-                disabled={selectedIdx === slides.length - 1}
-                onClick={() => setSelectedIdx((i) => Math.min(slides.length - 1, i + 1))}
-                className="px-5 py-2.5 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 disabled:opacity-40"
-              >
-                التالية <ArrowLeft className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
+        <SmartboardPresenterModal
+          slides={slides}
+          selectedIdx={selectedIdx}
+          setSelectedIdx={setSelectedIdx}
+          deckTitle={deckTitle}
+          brandName={brandName}
+          previewHdUrl={previewHdUrl}
+          activeTheme={activeTheme}
+          onClose={() => setPresenterOpen(false)}
+        />
       )}
 
       {/* YouTube SEO & WhatsApp/Telegram Promo Pack Modal (v14.0) */}
