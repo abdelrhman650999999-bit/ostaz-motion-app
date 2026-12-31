@@ -24,7 +24,7 @@ const VALID_SKETCHES = [
   "brain_mindmap",
   "heart_biology",
   "mountain_climate",
-  "compass_geo",
+  "compass_geo", "egypt_map", "ancient_temple", "solar_system", "dna_helix", "water_cycle", "wheat_agriculture", "democracy_flag", "book_knowledge",
 ];
 
 export async function POST(req: Request) {

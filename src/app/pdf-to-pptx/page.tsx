@@ -791,6 +791,147 @@ export default function PdfToPptxPage() {
     }
   }
 
+  function handleSendToVoiceWhiteboard() {
+    if (slides.length === 0) return;
+    try {
+      const payload = {
+        deckTitle: deckTitle || "شرح الدرس",
+        subject,
+        brandName,
+        slides: slides.map((s) => ({
+          title: s.title,
+          notes:
+            s.speaker_notes ||
+            (Array.isArray((s.content as Record<string, unknown>)?.bullets)
+              ? ((s.content as Record<string, unknown>).bullets as string[]).join("\n• ")
+              : s.subtitle || s.title),
+        })),
+      };
+      localStorage.setItem("ostaz_pptx_to_whiteboard_teleprompter", JSON.stringify(payload));
+      router.push("/voice-whiteboard?from=pptx");
+    } catch {
+      setErrMsg("تعذر نقل العرض إلى استوديو الوايت بورد.");
+    }
+  }
+
+  async function handleExportYouTubeThumbnail() {
+    if (slides.length === 0) return;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      // High-CTR YouTube Thumbnail Gradient Backdrop
+      const grad = ctx.createLinearGradient(0, 0, 1280, 720);
+      grad.addColorStop(0, "#090F1F");
+      grad.addColorStop(0.55, "#1E293B");
+      grad.addColorStop(1, "#0F172A");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1280, 720);
+
+      // Glowing radial burst behind title
+      const glow = ctx.createRadialGradient(940, 340, 40, 940, 340, 520);
+      glow.addColorStop(0, "rgba(245, 158, 11, 0.34)");
+      glow.addColorStop(1, "rgba(245, 158, 11, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 1280, 720);
+
+      // Draw cover illustration on left if present
+      const coverUrl = String((slides[0]?.content as Record<string, unknown>)?.sceneBgUrl || "");
+      if (coverUrl.startsWith("data:image")) {
+        const img = await new Promise<HTMLImageElement | null>((res) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = () => res(null);
+          im.src = coverUrl;
+        });
+        if (img) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(44, 68, 460, 584, 34);
+          ctx.clip();
+          const sc = Math.max(460 / img.width, 584 / img.height);
+          const dw = img.width * sc;
+          const dh = img.height * sc;
+          ctx.drawImage(img, 44 + (460 - dw) / 2, 68 + (584 - dh) / 2, dw, dh);
+          ctx.restore();
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.roundRect(44, 68, 460, 584, 34);
+          ctx.stroke();
+        }
+      }
+
+      // Right Side Bold Arabic Typography (High CTR)
+      ctx.direction = "rtl";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+
+      // Top Pill Badge
+      const badgeTxt = `${subject || "شرح مبسط"} • ${grade || "الترم الثاني"}`;
+      ctx.font = "900 28px Cairo, sans-serif";
+      const bw = Math.min(640, ctx.measureText(badgeTxt).width + 56);
+      ctx.fillStyle = "#F59E0B";
+      ctx.beginPath();
+      ctx.roundRect(1224 - bw, 76, bw, 58, 29);
+      ctx.fill();
+      ctx.fillStyle = "#0F172A";
+      ctx.fillText(badgeTxt, 1224 - 28, 86);
+
+      // Giant Title (wrapped up to 3 lines)
+      const mainTitle = (deckTitle || slides[0]?.title || "أقوى شرح في مصر").trim();
+      ctx.font = "900 72px Cairo, sans-serif";
+      const words = mainTitle.split(/\s+/);
+      const lines: string[] = [];
+      let cur = "";
+      for (const w of words) {
+        const test = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(test).width <= 660) cur = test;
+        else {
+          if (cur) lines.push(cur);
+          cur = w;
+          if (lines.length >= 3) break;
+        }
+      }
+      if (cur && lines.length < 3) lines.push(cur);
+
+      lines.forEach((ln, idx) => {
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.75)";
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = idx === 0 ? "#FFFFFF" : "#FDE047";
+        ctx.fillText(ln, 1224, 178 + idx * 96, 670);
+        ctx.restore();
+      });
+
+      // Bottom Teacher Authority Ribbon
+      ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
+      ctx.strokeStyle = "#10B981";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(560, 560, 664, 86, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "900 34px Cairo, sans-serif";
+      ctx.fillText(`★ ${brandName || "أ/ عبدالرحمن أحمد"}`, 1196, 582, 610);
+
+      const url = canvas.toDataURL("image/png");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `thumbnail-${(deckTitle || "youtube").replace(/[\\/:*?"<>|]/g, "").slice(0, 30)}.png`;
+      a.click();
+      setOkMsg("✅ تم تنزيل الصورة المصغرة لليوتيوب (1280×720 HD) بنجاح!");
+    } catch {
+      setErrMsg("تعذر إنشاء الصورة المصغرة.");
+    }
+  }
+
   function handleUploadSlideImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -1380,7 +1521,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v11.0
+                  v12.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1820,6 +1961,22 @@ export default function PdfToPptxPage() {
                       <Download className="w-4 h-4" />
                     )}
                     تنزيل PowerPoint (.pptx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendToVoiceWhiteboard}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg"
+                    title="افتح هذا العرض كسكريبت وسجّل عليه صوتك لتحويله لفيديو وايت بورد أنيميشن"
+                  >
+                    <span>🎙️ اشرحه وايت بورد بصوتك</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportYouTubeThumbnail}
+                    className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 hover:bg-rose-500/30 font-black text-xs flex items-center gap-1.5"
+                    title="توليد صورة مصغرة احترافية لليوتيوب (1280x720 HD)"
+                  >
+                    <span>🖼️ صورة مصغرة يوتيوب</span>
                   </button>
                   <button
                     onClick={handleDownloadCarousel}

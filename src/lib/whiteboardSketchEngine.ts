@@ -13,6 +13,7 @@ export interface VoiceWhiteboardScene {
   arrowFlow?: string[];
   sketchType: string;
   subtitle?: string;
+  customImageUrl?: string;
 }
 
 export type WhiteboardSurface = "whiteboard" | "notebook" | "chalkboard";
@@ -34,6 +35,14 @@ export const SKETCH_OPTIONS: Array<{ id: string; label: string }> = [
   { id: "heart_biology", label: "القلب والجسم" },
   { id: "mountain_climate", label: "الجبال والمناخ" },
   { id: "compass_geo", label: "البوصلة والاتجاهات" },
+  { id: "egypt_map", label: "خريطة مصر والبحرين" },
+  { id: "ancient_temple", label: "معبد وتاريخ فرعوني" },
+  { id: "solar_system", label: "المجموعة الشمسية" },
+  { id: "dna_helix", label: "الحمض النووي والوراثة" },
+  { id: "water_cycle", label: "دورة المياه والأمطار" },
+  { id: "wheat_agriculture", label: "الزراعة والمحاصيل" },
+  { id: "democracy_flag", label: "التحرر الوطني والعلم" },
+  { id: "book_knowledge", label: "مفتاح الفهم والمذاكرة" },
 ];
 
 type StrokePath = {
@@ -225,6 +234,83 @@ function getSketchStrokes(sketchType: string): StrokePath[] {
         { points: circlePts(50, 50, 5, 16), color: "accent", width: 4 },
       ];
     case "lightbulb_idea":
+    case "egypt_map":
+      return [
+        { points: [[20, 22], [78, 22], [86, 48], [80, 84], [24, 84], [20, 22]], color: "ink", width: 4.5 },
+        { points: [[16, 14], [84, 14]], color: "blue", width: 4 },
+        { points: [[88, 26], [94, 58], [88, 86]], color: "blue", width: 4 },
+        { points: [[52, 22], [44, 34], [58, 34], [52, 22]], color: "green", width: 3.5 },
+        { points: [[51, 34], [54, 54], [46, 70], [52, 84]], color: "blue", width: 5.5 },
+        { points: circlePts(52, 34, 4, 14), color: "red", width: 4 },
+      ];
+    case "ancient_temple":
+      return [
+        { points: [[12, 84], [88, 84]], color: "ink", width: 5 },
+        { points: [[18, 28], [82, 28], [76, 16], [24, 16], [18, 28]], color: "accent", width: 4.5 },
+        { points: [[24, 28], [24, 84]], color: "ink", width: 5 },
+        { points: [[40, 28], [40, 84]], color: "ink", width: 5 },
+        { points: [[60, 28], [60, 84]], color: "ink", width: 5 },
+        { points: [[76, 28], [76, 84]], color: "ink", width: 5 },
+        { points: [[44, 84], [44, 56], [56, 56], [56, 84]], color: "accent", width: 4 },
+      ];
+    case "solar_system":
+      return [
+        { points: circlePts(50, 50, 12, 22), color: "accent", width: 5 },
+        { points: ellipsePts(50, 50, 24, 12, -0.2, 26), color: "blue", width: 2.8 },
+        { points: ellipsePts(50, 50, 38, 19, -0.2, 30), color: "green", width: 2.8 },
+        { points: circlePts(72, 46, 4.5, 16), color: "blue", width: 4 },
+        { points: circlePts(22, 62, 6, 16), color: "red", width: 4 },
+        { points: ellipsePts(22, 62, 11, 3.5, 0.35, 18), color: "accent", width: 2.5 },
+      ];
+    case "dna_helix":
+      return [
+        { points: [[30, 14], [68, 30], [32, 50], [68, 70], [30, 86]], color: "blue", width: 4.5 },
+        { points: [[70, 14], [32, 30], [68, 50], [32, 70], [70, 86]], color: "red", width: 4.5 },
+        { points: [[38, 22], [62, 22]], color: "green", width: 3.5 },
+        { points: [[38, 40], [62, 40]], color: "accent", width: 3.5 },
+        { points: [[38, 60], [62, 60]], color: "green", width: 3.5 },
+        { points: [[38, 78], [62, 78]], color: "accent", width: 3.5 },
+      ];
+    case "water_cycle":
+      return [
+        { points: [[12, 82], [32, 78], [52, 82], [72, 78], [88, 82]], color: "blue", width: 5 },
+        { points: [[24, 72], [24, 52], [20, 58]], color: "accent", width: 3.5 },
+        { points: [[42, 72], [42, 52], [38, 58]], color: "accent", width: 3.5 },
+        { points: [[28, 36], [38, 24], [54, 24], [66, 30], [74, 38], [28, 38]], color: "ink", width: 4 },
+        { points: [[64, 46], [60, 58]], color: "blue", width: 3.5 },
+        { points: [[74, 46], [70, 58]], color: "blue", width: 3.5 },
+        { points: circlePts(20, 22, 7, 18), color: "accent", width: 4 },
+      ];
+    case "wheat_agriculture":
+      return [
+        { points: [[50, 86], [50, 20]], color: "green", width: 4.5 },
+        { points: [[50, 32], [36, 22], [44, 34]], color: "accent", width: 4 },
+        { points: [[50, 32], [64, 22], [56, 34]], color: "accent", width: 4 },
+        { points: [[50, 48], [34, 38], [42, 50]], color: "accent", width: 4 },
+        { points: [[50, 48], [66, 38], [58, 50]], color: "accent", width: 4 },
+        { points: [[50, 64], [36, 56], [44, 66]], color: "accent", width: 4 },
+        { points: [[50, 64], [64, 56], [56, 66]], color: "accent", width: 4 },
+        { points: [[22, 86], [78, 86]], color: "ink", width: 4 },
+      ];
+    case "democracy_flag":
+      return [
+        { points: [[24, 16], [24, 88]], color: "ink", width: 5.5 },
+        { points: [[16, 88], [34, 88]], color: "ink", width: 5 },
+        { points: [[24, 20], [82, 20], [76, 54], [24, 54]], color: "red", width: 4.5 },
+        { points: [[24, 31], [80, 31]], color: "ink", width: 3 },
+        { points: [[24, 43], [78, 43]], color: "ink", width: 3 },
+        { points: circlePts(52, 37, 5, 16), color: "accent", width: 4 },
+      ];
+    case "book_knowledge":
+      return [
+        { points: [[14, 28], [50, 34], [50, 80], [14, 74], [14, 28]], color: "blue", width: 4.5 },
+        { points: [[86, 28], [50, 34], [50, 80], [86, 74], [86, 28]], color: "blue", width: 4.5 },
+        { points: [[22, 42], [42, 45]], color: "ink", width: 3 },
+        { points: [[22, 54], [42, 57]], color: "ink", width: 3 },
+        { points: [[58, 45], [78, 42]], color: "ink", width: 3 },
+        { points: [[58, 57], [78, 54]], color: "ink", width: 3 },
+        { points: circlePts(50, 18, 6, 16), color: "accent", width: 4 },
+      ];
     default:
       return [
         { points: circlePts(50, 40, 22, 28), color: "accent", width: 5 },
@@ -344,6 +430,19 @@ function drawProgressivePolyline(
 /**
  * Renders ONE frame of the Voice-Synced Whiteboard Animation at `currentSec`.
  */
+const customImgCache = new Map<string, HTMLImageElement>();
+function getCachedCustomImg(url?: string): HTMLImageElement | null {
+  if (!url || !url.startsWith("data:image")) return null;
+  const existing = customImgCache.get(url);
+  if (existing && existing.complete && existing.naturalWidth > 0) return existing;
+  if (!existing && typeof Image !== "undefined") {
+    const img = new Image();
+    img.src = url;
+    customImgCache.set(url, img);
+  }
+  return null;
+}
+
 export function renderVoiceWhiteboardFrame(params: {
   ctx: CanvasRenderingContext2D;
   W: number;
@@ -355,6 +454,7 @@ export function renderVoiceWhiteboardFrame(params: {
   brandName: string;
   showHand: boolean;
   showSubtitles: boolean;
+  cameraZoom?: boolean;
 }) {
   const {
     ctx,
@@ -498,10 +598,21 @@ export function renderVoiceWhiteboardFrame(params: {
   }
   ctx.restore();
 
-  // 4. LEFT SIDE: Progressive Hand-Drawn Educational Sketch (0.14 -> 0.58)
-  const sketchBoxX = 56;
-  const sketchBoxY = 148;
-  const sketchSize = 370;
+  // Optional Cinematic Pan & Zoom Camera (VideoScribe-style living board)
+  if (params.cameraZoom) {
+    const zoom = 1 + Math.sin(Math.min(1, p) * Math.PI) * 0.032;
+    const panX = (p - 0.5) * (H > W ? 10 : 18);
+    ctx.translate(W / 2 + panX, H / 2);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-W / 2, -H / 2);
+  }
+
+  const isVertical = H > W;
+
+  // 4. Progressive Hand-Drawn Sketch OR Custom Map/Photo Sketch-Reveal (0.14 -> 0.58)
+  const sketchSize = isVertical ? Math.min(440, W - 96) : 370;
+  const sketchBoxX = isVertical ? Math.round((W - sketchSize) / 2) : 56;
+  const sketchBoxY = isVertical ? 168 : 148;
 
   ctx.save();
   ctx.fillStyle = palette.card;
@@ -512,6 +623,7 @@ export function renderVoiceWhiteboardFrame(params: {
   ctx.fill();
   ctx.stroke();
 
+  const customImg = getCachedCustomImg(scene.customImageUrl);
   const strokes = getSketchStrokes(scene.sketchType);
   const sketchP = Math.max(0, Math.min(1, (p - 0.14) / 0.44));
   const totalStrokes = strokes.length;
@@ -545,18 +657,46 @@ export function renderVoiceWhiteboardFrame(params: {
       ]
     );
     const tip = drawProgressivePolyline(ctx, mapped, sp);
-    if (tip && sp < 1) {
+    if (tip && sp < 1 && !customImg) {
       activePen = { x: tip[0], y: tip[1], color: col };
+    }
+  }
+  if (customImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(sketchBoxX + 10, sketchBoxY + 10, sketchSize - 20, sketchSize - 20, 20);
+    ctx.clip();
+    const revealW = (sketchSize - 20) * Math.max(0.05, sketchP);
+    ctx.beginPath();
+    ctx.rect(sketchBoxX + 10, sketchBoxY + 10, revealW, sketchSize - 20);
+    ctx.clip();
+    const sc = Math.max((sketchSize - 20) / customImg.width, (sketchSize - 20) / customImg.height);
+    const dw = customImg.width * sc;
+    const dh = customImg.height * sc;
+    ctx.drawImage(
+      customImg,
+      sketchBoxX + 10 + (sketchSize - 20 - dw) / 2,
+      sketchBoxY + 10 + (sketchSize - 20 - dh) / 2,
+      dw,
+      dh
+    );
+    ctx.restore();
+    if (sketchP > 0 && sketchP < 1) {
+      activePen = {
+        x: sketchBoxX + 10 + revealW,
+        y: sketchBoxY + sketchSize * (0.25 + 0.5 * ((sketchP * 6) % 1)),
+        color: palette.accent,
+      };
     }
   }
   ctx.restore();
 
   // 5. RIGHT SIDE: Progressive Arabic Bullet Points (0.28 -> 0.78)
   const kws = scene.keywords || [];
-  const rightX = W - 74;
-  const kwAreaW = W - sketchSize - 175;
-  const startY = 165;
-  const rowGap = kws.length >= 4 ? 76 : 92;
+  const rightX = isVertical ? W - 52 : W - 74;
+  const kwAreaW = isVertical ? W - 104 : W - sketchSize - 175;
+  const startY = isVertical ? sketchBoxY + sketchSize + 34 : 165;
+  const rowGap = isVertical ? (kws.length >= 4 ? 72 : 84) : kws.length >= 4 ? 76 : 92;
 
   ctx.save();
   ctx.direction = "rtl";

@@ -30,6 +30,32 @@ export default function VoiceWhiteboardPage() {
   const [surface, setSurface] = useState<WhiteboardSurface>("whiteboard");
   const [showHand, setShowHand] = useState(true);
   const [showSubtitles, setShowSubtitles] = useState(true);
+  const [aspectMode, setAspectMode] = useState<"16:9" | "9:16">("16:9");
+  const [cameraZoom, setCameraZoom] = useState(true);
+  const [teleSlides, setTeleSlides] = useState<Array<{ title: string; notes: string }>>([]);
+  const [teleIdx, setTeleIdx] = useState(0);
+
+  // Auto-load PowerPoint Teleprompter when sent from /pdf-to-pptx
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("ostaz_pptx_to_whiteboard_teleprompter");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        deckTitle?: string;
+        subject?: string;
+        brandName?: string;
+        slides?: Array<{ title: string; notes: string }>;
+      };
+      if (Array.isArray(parsed?.slides) && parsed.slides.length > 0) {
+        setTeleSlides(parsed.slides);
+        if (parsed.deckTitle) setLessonTitle(parsed.deckTitle);
+        if (parsed.subject) setSubject(parsed.subject);
+        if (parsed.brandName) setBrandName(parsed.brandName);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Audio recording / upload state
   const [recording, setRecording] = useState(false);
@@ -77,8 +103,9 @@ export default function VoiceWhiteboardPage() {
       brandName,
       showHand,
       showSubtitles,
+      cameraZoom,
     });
-  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles]);
+  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom]);
 
   // Animation loop synced strictly to the teacher's real voice audio clock
   useEffect(() => {
@@ -201,19 +228,38 @@ export default function VoiceWhiteboardPage() {
           : audioDuration || Math.max(8, recSeconds);
       setAudioDuration(dur);
 
-      const res = await fetch("/api/ai/voice-to-whiteboard", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          audioBase64: base64,
-          mimeType: audioBlob.type || "audio/webm",
-          durationSec: dur,
-          subject,
-          lessonTitle,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "تعذر تحويل الصوت إلى وايت بورد.");
+      let data: { detectedTitle?: string; scenes?: VoiceWhiteboardScene[]; error?: string } = {};
+      let lastVoiceErr = "تعذر تحويل الصوت إلى وايت بورد.";
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const res = await fetch("/api/ai/voice-to-whiteboard", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            audioBase64: base64,
+            mimeType: audioBlob.type || "audio/webm",
+            durationSec: dur,
+            subject,
+            lessonTitle,
+          }),
+        });
+        const rawTxt = await res.text();
+        try {
+          data = rawTxt ? JSON.parse(rawTxt) : {};
+        } catch {
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, attempt * 2400));
+            continue;
+          }
+          throw new Error("ضغط لحظي على السيرفر — جرّب إعادة المحاولة بعد لحظات.");
+        }
+        if (res.ok) break;
+        lastVoiceErr = String(data?.error || `خطأ (${res.status})`);
+        if ((res.status === 503 || res.status === 429 || /high demand|overloaded/i.test(lastVoiceErr)) && attempt < 3) {
+          await new Promise((r) => setTimeout(r, attempt * 2400));
+          continue;
+        }
+        throw new Error(lastVoiceErr);
+      }
 
       if (data.detectedTitle && !lessonTitle.trim()) {
         setLessonTitle(data.detectedTitle);
@@ -377,7 +423,7 @@ export default function VoiceWhiteboardPage() {
                 وايت بورد أنيميشن بصوتك
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
-                v10.0
+                v12.0
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -419,8 +465,78 @@ export default function VoiceWhiteboardPage() {
           </div>
         )}
 
+        {/* PowerPoint Live Teleprompter (auto-loaded when sent from /pdf-to-pptx) */}
+        {teleSlides.length > 0 && (
+          <section className="bg-gradient-to-l from-amber-500/15 via-[#111a2e] to-[#111a2e] border border-amber-400/45 rounded-3xl p-4 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-black text-amber-300">
+                📖 سكريبت البوربوينت الجاهز للقراءة أثناء التسجيل (شريحة {teleIdx + 1} من {teleSlides.length})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTeleIdx((i) => Math.max(0, i - 1))}
+                  disabled={teleIdx === 0}
+                  className="px-2.5 py-1 rounded-lg bg-[#0b1120] border border-[#2a3f66] text-[11px] font-bold disabled:opacity-40"
+                >
+                  السابق
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeleIdx((i) => Math.min(teleSlides.length - 1, i + 1))}
+                  disabled={teleIdx >= teleSlides.length - 1}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black disabled:opacity-40"
+                >
+                  الشريحة التالية ←
+                </button>
+              </div>
+            </div>
+            <div className="rounded-2xl bg-[#0b1120] border border-[#1e2d4a] p-3">
+              <div className="text-sm font-black text-white mb-1">{teleSlides[teleIdx]?.title}</div>
+              <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+                {teleSlides[teleIdx]?.notes || "اشرح هذه الشريحة بأسلوبك الطبيعي بصوتك!"}
+              </p>
+            </div>
+          </section>
+        )}
+
         {/* Step 1: Record or Upload Teacher Voice */}
         <section className="bg-[#111a2e] border border-[#1e2d4a] rounded-3xl p-4 sm:p-5 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAspectMode("16:9")}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                aspectMode === "16:9"
+                  ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-400"
+              }`}
+            >
+              📺 16:9 يوتيوب (HD)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAspectMode("9:16")}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                aspectMode === "9:16"
+                  ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-400"
+              }`}
+            >
+              📱 9:16 ريلز / تيك توك
+            </button>
+            <button
+              type="button"
+              onClick={() => setCameraZoom((z) => !z)}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                cameraZoom
+                  ? "bg-sky-500/20 border-sky-400 text-sky-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-400"
+              }`}
+            >
+              🎥 كاميرا Pan & Zoom: {cameraZoom ? "مفعّلة" : "متوقفة"}
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <input
               type="text"
