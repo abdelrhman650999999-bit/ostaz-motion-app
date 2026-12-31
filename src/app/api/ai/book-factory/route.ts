@@ -153,6 +153,7 @@ export async function POST(req: Request) {
     const {
       fileUri = "",
       sourceText = "",
+      pageImages = [],
       bookTitle = "كتاب التفوق الشخصي",
       seriesName = "سلسلة الملك التعليمية",
       teacherName = "أ/ عبدالرحمن أحمد",
@@ -162,7 +163,17 @@ export async function POST(req: Request) {
       lessonCount = 2,
     } = body;
 
-    if (!fileUri && (!sourceText || String(sourceText).trim().length < 25)) {
+    const validPageImages: string[] = Array.isArray(pageImages)
+      ? pageImages
+          .filter((x): x is string => typeof x === "string" && x.length > 100)
+          .slice(0, 12)
+      : [];
+
+    if (
+      !fileUri &&
+      validPageImages.length === 0 &&
+      (!sourceText || String(sourceText).trim().length < 25)
+    ) {
       return NextResponse.json(
         { error: "ارفع ملف كتاب المدرسة PDF أو الصق نص الدرس أولاً." },
         { status: 400 }
@@ -255,9 +266,20 @@ ${rangeNote}
       });
       parts.push({ text: masterPrompt });
     } else {
-      parts.push({
-        text: `${masterPrompt}\n\nنص كتاب المدرسة المراد تحويله:\n${String(sourceText).slice(0, 55000)}`,
-      });
+      const textBlock =
+        typeof sourceText === "string" && sourceText.trim().length > 0
+          ? `\n\nالنص المستخرج من كتاب المدرسة:\n${sourceText.trim().slice(0, 55000)}`
+          : "";
+      parts.push({ text: `${masterPrompt}${textBlock}` });
+      for (const img of validPageImages) {
+        const cleanImg = img.includes(",") ? img.split(",")[1] : img;
+        parts.push({
+          inline_data: {
+            mime_type: "image/jpeg",
+            data: cleanImg,
+          },
+        });
+      }
     }
 
     const { parsed, model } = await callGeminiJSON(apiKey, parts, 0.35);

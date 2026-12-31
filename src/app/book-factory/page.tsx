@@ -97,6 +97,80 @@ const BOOK_FONTS = [
   { id: "Almarai", label: "Almarai (كلاسيكي أنيق)" },
 ];
 
+interface PdfJsLibLike {
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument: (src: string) => {
+    promise: Promise<{
+      numPages: number;
+      getPage: (n: number) => Promise<{
+        getTextContent: () => Promise<{ items: Array<{ str?: string }> }>;
+        getViewport: (opts: { scale: number }) => { width: number; height: number };
+        render: (opts: {
+          canvasContext: CanvasRenderingContext2D;
+          viewport: { width: number; height: number };
+        }) => { promise: Promise<void> };
+      }>;
+      destroy: () => Promise<void>;
+    }>;
+  };
+}
+
+function loadPdfJsFromCdn(): Promise<PdfJsLibLike> {
+  return new Promise((resolve, reject) => {
+    const win = window as unknown as { pdfjsLib?: PdfJsLibLike };
+    if (win.pdfjsLib) {
+      resolve(win.pdfjsLib);
+      return;
+    }
+    const existing = document.querySelector<HTMLScriptElement>('script[data-pdfjs="1"]');
+    if (existing) {
+      existing.addEventListener("load", () => {
+        if (win.pdfjsLib) resolve(win.pdfjsLib);
+        else reject(new Error("تعذر تحميل قارئ الـ PDF."));
+      });
+      existing.addEventListener("error", () => reject(new Error("تعذر تحميل مكتبة قراءة الـ PDF.")));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    script.async = true;
+    script.dataset.pdfjs = "1";
+    script.onload = () => {
+      if (win.pdfjsLib) {
+        win.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        resolve(win.pdfjsLib);
+      } else {
+        reject(new Error("تعذر تهيئة قارئ الـ PDF."));
+      }
+    };
+    script.onerror = () => reject(new Error("تعذر تحميل مكتبة قراءة الـ PDF."));
+    document.head.appendChild(script);
+  });
+}
+
+function resolveBookPages(rangeStr: string, numPages: number, maxPages = 14): number[] {
+  const clean = (rangeStr || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  const m = clean.match(/(\d+)\s*[-–—:إلى]+\s*(\d+)/);
+  if (m) {
+    const a = Math.max(1, Math.min(numPages, Number(m[1])));
+    const b = Math.max(a, Math.min(numPages, Number(m[2])));
+    const out: number[] = [];
+    for (let p = a; p <= b && out.length < maxPages; p++) out.push(p);
+    return out;
+  }
+  const single = clean.match(/(\d+)/);
+  if (single) {
+    const a = Math.max(1, Math.min(numPages, Number(single[1])));
+    const out: number[] = [];
+    for (let p = a; p <= numPages && out.length < maxPages; p++) out.push(p);
+    return out;
+  }
+  const out: number[] = [];
+  for (let p = 1; p <= Math.min(numPages, maxPages); p++) out.push(p);
+  return out;
+}
+
 function buildSectionDiagramSVG(
   caption: string,
   nodes: string[],
@@ -154,47 +228,63 @@ export default function BookFactoryPage() {
 
   const activeTheme = BOOK_THEMES.find((t) => t.id === themeId) || BOOK_THEMES[0];
 
-  async function uploadPdfResumable(file: File): Promise<string> {
-    setProgressMsg("جاري تجهيز رفع كتاب المدرسة...");
-    const initRes = await fetch("/api/ai/book-factory", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "init_upload",
-        fileName: file.name,
-        fileSize: file.size,
-      }),
-    });
-    const initData = await initRes.json();
-    if (!initRes.ok || !initData.uploadUrl) {
-      throw new Error(initData?.error || "فشل بدء رفع ملف الكتاب.");
-    }
+  async function extractPdfLocally(
+    file: File
+  ): Promise<{ extractedText: string; pageImages: string[] }> {
+    setProgressMsg("جاري فتح الكتاب محلياً على جهازك (سريع وبدون استهلاك باقة)...");
+    const pdfjsLib = await loadPdfJsFromCdn();
+    const blobUrl = URL.createObjectURL(file);
+    try {
+      const pdfDoc = await pdfjsLib.getDocument(blobUrl).promise;
+      const targetPages = resolveBookPages(pageRange, pdfDoc.numPages, 12);
+      const textChunks: string[] = [];
+      const pageImages: string[] = [];
+      let totalImgBytes = 0;
+      const MAX_IMG_BYTES = 1_700_000;
 
-    const chunkSize = 2 * 1024 * 1024;
-    let offset = 0;
-    let fileUri = "";
-    while (offset < file.size) {
-      const end = Math.min(file.size, offset + chunkSize);
-      const isFinal = end >= file.size;
-      const pct = Math.round((end / file.size) * 100);
-      setProgressMsg(`جاري رفع كتاب المدرسة (${pct}%)...`);
-      const chunk = file.slice(offset, end);
-      const upRes = await fetch("/api/ai/book-factory", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "x-upload-url": initData.uploadUrl,
-          "x-chunk-offset": String(offset),
-          "x-chunk-final": isFinal ? "1" : "0",
-        },
-        body: chunk,
-      });
-      const upData = await upRes.json();
-      if (!upRes.ok) throw new Error(upData?.error || "فشل رفع جزء من الكتاب.");
-      if (isFinal && upData.fileUri) fileUri = upData.fileUri;
-      offset = end;
+      for (let i = 0; i < targetPages.length; i++) {
+        const pNum = targetPages[i];
+        setProgressMsg(
+          `جاري قراءة صفحة ${pNum} (${i + 1} من ${targetPages.length} — إجمالي الكتاب ${pdfDoc.numPages} صفحة)...`
+        );
+        const page = await pdfDoc.getPage(pNum);
+        const tc = await page.getTextContent().catch(() => ({ items: [] }));
+        const pageStr = tc.items
+          .map((it) => it.str || "")
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        if (pageStr.length >= 90) {
+          textChunks.push(`[صفحة ${pNum}] ${pageStr}`);
+        } else if (totalImgBytes < MAX_IMG_BYTES && pageImages.length < 10) {
+          const vp0 = page.getViewport({ scale: 1 });
+          const scale = Math.min(1.35, 960 / Math.max(1, vp0.width));
+          const vp = page.getViewport({ scale });
+          const c = document.createElement("canvas");
+          c.width = Math.round(vp.width);
+          c.height = Math.round(vp.height);
+          const cx = c.getContext("2d");
+          if (cx) {
+            cx.fillStyle = "#FFFFFF";
+            cx.fillRect(0, 0, c.width, c.height);
+            await page.render({ canvasContext: cx, viewport: vp }).promise;
+            const dataUrl = c.toDataURL("image/jpeg", 0.72);
+            if (totalImgBytes + dataUrl.length <= MAX_IMG_BYTES) {
+              pageImages.push(dataUrl);
+              totalImgBytes += dataUrl.length;
+            }
+          }
+        }
+      }
+      await pdfDoc.destroy().catch(() => {});
+      return {
+        extractedText: textChunks.join("\n\n"),
+        pageImages,
+      };
+    } finally {
+      URL.revokeObjectURL(blobUrl);
     }
-    return fileUri;
   }
 
   async function handleBuildBook() {
@@ -205,9 +295,14 @@ export default function BookFactoryPage() {
     setLoading(true);
     setErrMsg(null);
     try {
-      let fileUri = "";
+      let finalSourceText = sourceText;
+      let pageImages: string[] = [];
       if (pdfFile) {
-        fileUri = await uploadPdfResumable(pdfFile);
+        const extracted = await extractPdfLocally(pdfFile);
+        if (extracted.extractedText) {
+          finalSourceText = [extracted.extractedText, sourceText].filter(Boolean).join("\n\n");
+        }
+        pageImages = extracted.pageImages;
       }
       setProgressMsg("✍️ جاري تأليف كتابك الشخصي الفاخر (الشرح + الرسومات + التدريبات + بنك الأسئلة + الامتحان)...");
       const res = await fetch("/api/ai/book-factory", {
@@ -215,8 +310,8 @@ export default function BookFactoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "generate",
-          fileUri,
-          sourceText,
+          sourceText: finalSourceText,
+          pageImages,
           bookTitle,
           seriesName,
           teacherName,
@@ -503,7 +598,7 @@ body { font-family: '${fontName}', 'Cairo', sans-serif; color: #0F172A; margin: 
                 مصنع الكتب والملازم PRO
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-black">
-                v10.0
+                v10.1
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
