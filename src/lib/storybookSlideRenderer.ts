@@ -28,8 +28,8 @@ const STORYBOOK_THEMES: Record<string, StorybookThemeSpec> = {
     bg2: "#13203E",
     glow1: "#F59E0B",
     glow2: "#38BDF8",
-    cardBg: "rgba(15, 25, 48, 0.84)",
-    cardBorder: "rgba(251, 191, 36, 0.28)",
+    cardBg: "rgba(23, 37, 74, 0.90)",
+    cardBorder: "rgba(251, 191, 36, 0.42)",
     cardShadow: "rgba(2, 6, 23, 0.55)",
     ink: "#FFFFFF",
     subInk: "#CBD5E1",
@@ -366,6 +366,14 @@ function drawDesignerBackdrop(
   grad.addColorStop(1, theme.bg2);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
+
+  // Luxury top editorial studio ribbon across full width
+  const topRibbon = ctx.createLinearGradient(0, 0, W, 0);
+  topRibbon.addColorStop(0, theme.accent2);
+  topRibbon.addColorStop(0.5, theme.accent);
+  topRibbon.addColorStop(1, theme.accent2);
+  ctx.fillStyle = topRibbon;
+  ctx.fillRect(0, 0, W, 8);
 
   // Soft studio ambient color orbs (modern Canva Pro / Gamma aesthetic)
   const orb1X = idx % 2 === 0 ? W * 0.14 : W * 0.86;
@@ -1459,7 +1467,9 @@ export async function renderStorybookSlideHD(params: {
     const statsRaw = Array.isArray(c.stats) ? (c.stats as Record<string, unknown>[]) : [];
     const items = statsRaw.length ? statsRaw.slice(0, 4) : [{ value: "100%", label: titleStr }];
     const parsedNums = items.map((st) => {
-      const norm = String(st.value || "")
+      const rawVal = String(st.value || "").trim();
+      if (/\d\s*[-–—]\s*\d/.test(rawVal)) return 0; // skip year ranges like 1950-2025
+      const norm = rawVal
         .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
         .replace(/,/g, "");
       const m = norm.match(/\d+(\.\d+)?/);

@@ -328,7 +328,7 @@ export default function PdfToPptxPage() {
   const [deckMode, setDeckMode] = useState<"lesson" | "revision" | "exec" | "quiz">("lesson");
   const [density, setDensity] = useState<"visual" | "balanced" | "detailed">("balanced");
   const [fontId, setFontId] = useState("cairo");
-  const [themeId, setThemeId] = useState<string>("royal");
+  const [themeId, setThemeId] = useState<string>("sunset");
   const [focusNotes, setFocusNotes] = useState("");
 
   const [generating, setGenerating] = useState(false);
@@ -1215,7 +1215,7 @@ export default function PdfToPptxPage() {
           index: i,
           total: slides.length,
           subject: subject || deckTitle,
-          surface: activeTheme.surface,
+          surface: activeTheme.surface === "whiteboard" ? "whiteboard" : "chalkboard",
           brandName,
           fontId,
           paletteId: activeTheme.paletteId,
@@ -1250,8 +1250,8 @@ export default function PdfToPptxPage() {
         const img = new window.Image();
         img.onload = () => {
           try {
-            const targetW = 960;
-            const targetH = 540;
+            const targetW = 640;
+            const targetH = 360;
             const c = document.createElement("canvas");
             c.width = targetW;
             c.height = targetH;
@@ -1274,7 +1274,7 @@ export default function PdfToPptxPage() {
               dy = (targetH - dh) / 2;
             }
             cx.drawImage(img, dx, dy, dw, dh);
-            resolve(c.toDataURL("image/jpeg", 0.72));
+            resolve(c.toDataURL("image/jpeg", 0.56));
           } catch {
             resolve(dataUrl);
           }
@@ -1319,11 +1319,10 @@ export default function PdfToPptxPage() {
             ? { ...(s.content as Record<string, unknown>) }
             : {};
         const ownScene = compressedScenes[idx];
-        if (ownScene) {
+        if (ownScene && ownScene.length < 140000) {
           baseContent.sceneBgUrl = ownScene;
-        } else if (availableScenes.length > 0) {
-          // Guarantee 100% of video slides have a crisp 3D image (zero blank slides)
-          baseContent.sceneBgUrl = availableScenes[idx % availableScenes.length];
+        } else {
+          delete baseContent.sceneBgUrl;
         }
         if (idx === 0) {
           baseContent.deckStyle = {
@@ -1350,11 +1349,20 @@ export default function PdfToPptxPage() {
         });
       }
 
-      const BATCH = 8;
+      const BATCH = 3;
       for (let i = 0; i < rows.length; i += BATCH) {
         const chunk = rows.slice(i, i + BATCH);
         const { error: slideErr } = await supabase.from("slides").insert(chunk);
-        if (slideErr) throw new Error(slideErr.message);
+        if (slideErr) {
+          // Auto-retry this batch stripped of heavy base64 images so Studio export NEVER fails
+          const leanChunk = chunk.map((r) => {
+            const c = { ...(r.content as Record<string, unknown>) };
+            delete c.sceneBgUrl;
+            return { ...r, content: c };
+          });
+          const { error: retryErr } = await supabase.from("slides").insert(leanChunk);
+          if (retryErr) throw new Error(retryErr.message);
+        }
       }
 
       router.push(`/studio/${created.id}`);
@@ -1545,7 +1553,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v16.0
+                  v16.1
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">

@@ -522,24 +522,31 @@ ${densityMap[density] || densityMap.balanced}
 ${focusNotes?.trim() ? `تعليمات خاصة من المستخدم: "${focusNotes.trim()}".` : ""}
 ${toneInstruction}
 
-قواعد التصميم الإلزامية (ممنوع التكرار الممل):
+قواعد المحتوى والتدريس الإلزامية (صفر حشو — شرح حقيقي للدرس/الوحدة):
 ${batchRule}
-2. ممنوع وضع شريحتين متتاليتين من نفس القالب "bullets". نوّع بذكاء بين الـ 12 قالب التالية:
-   - "cover": غلاف فخم (content: {})
-   - "bullets": نقاط مركزة (content: { "bullets": ["...", "..."] })
-   - "compare": مقارنة عمودين (content: { "leftTitle": "...", "leftItems": ["..."], "rightTitle": "...", "rightItems": ["..."] })
-   - "timeline": خط زمني أو خطوات مرتبة (content: { "steps": [{ "year": "...", "text": "..." }] })
-   - "rule": قاعدة ذهبية أو قانون علمي أو معادلة (content: { "rule": "...", "example": "..." })
-   - "stats": أرقام وإحصائيات بارزة (content: { "stats": [{ "value": "...", "label": "..." }] })
+2. **ممنوع نهائياً** شرائح الحشو البيروقراطية مثل: "نواتج التعلم"، "الأهداف الأساسية للوحدة"، "خريطة محتوى الوحدة"، أو "مقدمة عامة". ابدأ مباشرة بعد الغلاف بشرح **المحتوى العلمي والمنهجي الحقيقي** داخل صفحات الـ PDF:
+   - التعريفات والمفاهيم الأساسية كما وردت في الدرس.
+   - أسئلة **"بم تفسر؟"** و**"ما النتائج المترتبة على؟"** مع إجاباتها الدقيقة من الكتاب.
+   - المقارنات الحقيقية (مقارنة عمودين أو جدول) بين الأقاليم/الدول/المفاهيم/الأحداث الموجودة في الصفحات.
+   - التواريخ والأحداث المتسلسلة، والقواعد/القوانين مع أمثلة تطبيقية حقيقية.
+   - أسئلة امتحانات اختيار من متعدد (quiz) تقيس فهم الطالب الفعلي للدرس.
+3. **ممنوع استخدام قالب "bilingual" أو إدخال أي كلمات إنجليزية** في المواد العربية (مثل الدراسات، العربي، التاريخ، الجغرافيا، العلوم بالعربي، الدين) — استخدم "bilingual" فقط إذا كانت المادة نفسها لغة أجنبية (إنجليزي / فرنسي / ألماني).
+4. **قالب "stats" للأرقام الحقيقية فقط**: ممنوع وضع نطاق سنوات (مثل 1950-2025) أو عبارات وصفية (مثل "تزايد مستمر") داخل stats؛ استخدمه فقط إذا كان في الدرس أرقام/نسب حقيقية قابلة للمقارنة.
+5. ممنوع وضع شريحتين متتاليتين من نفس القالب "bullets". نوّع بذكاء بين القوالب التالية حسب طبيعة المعلومة:
+   - "cover": غلاف فخم بعنوان الدرس/الوحدة الحقيقي (content: {})
+   - "bullets": نقاط شرح مركزة أو "بم تفسر / ما النتائج" (content: { "bullets": ["...", "..."] })
+   - "compare": مقارنة عمودين حقيقية من الدرس (content: { "leftTitle": "...", "leftItems": ["..."], "rightTitle": "...", "rightItems": ["..."] })
+   - "timeline": خط زمني أو خطوات/مراحل مرتبة (content: { "steps": [{ "year": "...", "text": "..." }] })
+   - "rule": تعريف جوهري أو قاعدة ذهبية أو قانون علمي مع مثال (content: { "rule": "...", "example": "..." })
+   - "stats": أرقام ونسب حقيقية من الدرس فقط (content: { "stats": [{ "value": "...", "label": "..." }] })
    - "chart": رسم بياني من الأرقام الموجودة بالملف (content: { "chartType": "bar", "chartData": [{ "label": "...", "value": 80 }] })
-   - "table": جدول مقارنات أنيق (content: { "tableRows": [["وجه المقارنة","أ","ب"],["...","...","..."]] })
-   - "mindmap": خريطة ذهنية للأفكار الرئيسية (content: { "centerTopic": "...", "branches": ["...","...","...","..."] })
-   - "bilingual": مصطلحات عربي + English (content: { "arText": "...", "arNote": "...", "enText": "...", "enNote": "..." })
-   - "quiz": سؤال اختيار من متعدد للتفاعل (content: { "quizQ": "...", "quizOpts": ["...","...","..."], "quizCorrect": 0 })
+   - "table": جدول مقارنات شامل وأنيق (content: { "tableRows": [["وجه المقارنة","أ","ب"],["...","...","..."]] })
+   - "mindmap": خريطة ذهنية لأقسام/أنواع/أسباب الدرس (content: { "centerTopic": "...", "branches": ["...","...","...","..."] })
+   - "quiz": سؤال امتحان اختيار من متعدد من الدرس (content: { "quizQ": "...", "quizOpts": ["...","...","..."], "quizCorrect": 0 })
    - "endscreen": شريحة ختامية أنيقة (content: { "nextLabel": "...", "playlistLabel": "..." })
-3. اختر أيقونة مناسبة لكل شريحة في حقل "icon" من القائمة: globe, compass, book, bulb, target, trophy, star, bolt, chart, map, scale, clock, flame, shield, sparkles.
-4. أضف ملاحظات شرح (speaker_notes) قوية ومفيدة لكل شريحة لتظهر في وضع المذيع (Presenter View) في PowerPoint وتُستخدم كسكريبت صوتي داخل الاستوديو.
-5. استخرج فقط الحقائق والأرقام والمعلومات الموجودة فعلياً في ملف الـ PDF.
+6. اختر أيقونة مناسبة لكل شريحة في حقل "icon" من القائمة: globe, compass, book, bulb, target, trophy, star, bolt, chart, map, scale, clock, flame, shield, sparkles.
+7. أضف ملاحظات شرح (speaker_notes) قوية ومفيدة لكل شريحة لتظهر في وضع المذيع وتُستخدم كسكريبت صوتي.
+8. استخرج فقط الحقائق والأرقام والمعلومات الموجودة فعلياً في ملف الـ PDF بدون تأليف.
 6. **إلزامي لكل شريحة**: أضف داخل "content" حقل "imagePrompt" باللغة الإنجليزية (جملة قصيرة مركزة من 10 إلى 18 كلمة تصف **رسمة توضيحية علمية أو تعليمية تشرح فكرة الشريحة نفسها** — مثل خريطة جغرافية موضحة، قطاع عرضي علمي، مشهد تاريخي دقيق، أو مخطط بصري للفكرة — بأسلوب Editorial Infographic نظيف وواضح وبدون أي حروف أو نصوص مكتوبة داخل الصورة).
 
 أرجع JSON صالح فقط (بدون أي markdown أو نص خارج الـ JSON) بهذا الشكل:
@@ -598,10 +605,25 @@ ${batchRule}
       );
     }
 
-    const allowCover = safeBatchIdx === 0;
-    const slides = rawSlides.map((s: unknown, idx: number) =>
-      normalizeSlide((s || {}) as Record<string, unknown>, idx, allowCover)
+    const isForeignLangSubject = /إنجليزي|انجليزي|english|فرنسي|french|ألماني|الماني|german/i.test(
+      `${subject || ""} ${fileName || ""}`
     );
+    const allowCover = safeBatchIdx === 0;
+    const slides = rawSlides.map((s: unknown, idx: number) => {
+      const norm = normalizeSlide((s || {}) as Record<string, unknown>, idx, allowCover);
+      if (norm.layout === "bilingual" && !isForeignLangSubject) {
+        const c = (norm.content || {}) as Record<string, unknown>;
+        norm.layout = "bullets";
+        norm.content = {
+          ...c,
+          bullets: [
+            String(c.arText || norm.title),
+            String(c.arNote || norm.subtitle || ""),
+          ].filter(Boolean),
+        };
+      }
+      return norm;
+    });
 
     return NextResponse.json({
       deckTitle: String(parsed.deckTitle || fileName.replace(/\.pdf$/i, "")),
