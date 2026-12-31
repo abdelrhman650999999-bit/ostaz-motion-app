@@ -350,6 +350,8 @@ export default function PdfToPptxPage() {
   const presenterTouchXRef = useRef<number | null>(null);
   const [showPresenterNotes, setShowPresenterNotes] = useState(true);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
+  const [promoModalOpen, setPromoModalOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const activeTheme = DECK_THEMES.find((t) => t.id === themeId) || DECK_THEMES[0];
   const activeFont = STUDIO_FONTS.find((f) => f.id === fontId) || STUDIO_FONTS[0];
@@ -1539,7 +1541,7 @@ export default function PdfToPptxPage() {
               <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
                 PDF → PowerPoint PRO
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-black">
-                  v13.0
+                  v14.0
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400">
@@ -1995,6 +1997,14 @@ export default function PdfToPptxPage() {
                     title="توليد صورة مصغرة احترافية لليوتيوب (1280x720 HD)"
                   >
                     <span>🖼️ صورة مصغرة يوتيوب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPromoModalOpen(true)}
+                    className="px-3.5 py-2.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 hover:bg-sky-500/30 font-black text-xs flex items-center gap-1.5"
+                    title="توليد عنوان ووصف يوتيوب SEO وبوست واتساب/تليجرام جاهز للنسخ"
+                  >
+                    <span>🚀 حزمة النشر (SEO + واتساب)</span>
                   </button>
                   <button
                     onClick={handleDownloadCarousel}
@@ -3144,6 +3154,84 @@ export default function PdfToPptxPage() {
           </div>
         </div>
       )}
+
+      {/* YouTube SEO & WhatsApp/Telegram Promo Pack Modal (v14.0) */}
+      {promoModalOpen && slides.length > 0 && (() => {
+        const cleanTitle = deckTitle || slides[0]?.title || "شرح الدرس";
+        const ytTitle = `شرح ${cleanTitle} | ${subject} ${grade} بأبسط أسلوب — ${brandName}`;
+        const chapters = slides
+          .slice(0, 12)
+          .map((s, i) => `${String(i + 1).padStart(2, "0")} - ${s.title}`)
+          .join("\n");
+        const tags = `#${subject.replace(/\s+/g, "_")} #${grade.replace(/\s+/g, "_")} #ثانوية_عامة #مذاكرة #شرح_اونلاين #${brandName.replace(/[^\u0600-\u06FFa-zA-Z0-9]+/g, "_")}`;
+        const ytDesc = `أهلاً بكم أبطالي في شرح شامل ومبسط لدرس: ${cleanTitle} (${subject} — ${grade}).\n\n📌 محاور الحصة (${slides.length} شريحة):\n${chapters}\n\n✨ لا تنسَ الاشتراك في القناة ومشاركة الفيديو مع زملائك!\nإعداد وتقديم: ${brandName}\n\n${tags}`;
+        const waPost = `🔥 أبطالي طلاب ${grade} جاهزين للتفوق؟\n\nنزل دلوقتي شرح درس: *${cleanTitle}* في مادة *${subject}* بأقوى عرض تفاعلي وملخص شامل (${slides.length} شريحة منظمة) ✅\n\n🎯 أهم النقاط في الحصة:\n${slides.slice(1, 5).map((s) => `• ${s.title}`).join("\n")}\n\nبالتوفيق يا أبطال 💪\n— ${brandName}`;
+        const copyText = (key: string, text: string) => {
+          navigator.clipboard?.writeText(text).catch(() => {});
+          setCopiedKey(key);
+          setTimeout(() => setCopiedKey(null), 1800);
+        };
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+            <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto bg-[#0f172a] border border-[#2a3f66] rounded-3xl p-4 sm:p-5 flex flex-col gap-3.5 text-right">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-black text-amber-300">
+                  🚀 حزمة النشر الجاهزة (يوتيوب SEO + واتساب وتليجرام)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPromoModalOpen(false)}
+                  className="px-3 py-1.5 rounded-xl bg-[#1e293b] text-slate-300 text-xs font-bold"
+                >
+                  ✕ إغلاق
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#0b1120] border border-[#1e2d4a] p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-rose-300">📺 عنوان يوتيوب (SEO)</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText("ytTitle", ytTitle)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px]"
+                  >
+                    {copiedKey === "ytTitle" ? "✅ تم النسخ" : "نسخ العنوان"}
+                  </button>
+                </div>
+                <p className="text-xs text-white font-bold select-all">{ytTitle}</p>
+              </div>
+
+              <div className="rounded-2xl bg-[#0b1120] border border-[#1e2d4a] p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-sky-300">📝 وصف يوتيوب + الفصول + الهاشتاجات</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText("ytDesc", ytDesc)}
+                    className="px-2.5 py-1 rounded-lg bg-sky-400 text-slate-950 font-black text-[11px]"
+                  >
+                    {copiedKey === "ytDesc" ? "✅ تم النسخ" : "نسخ الوصف"}
+                  </button>
+                </div>
+                <pre className="text-[11px] text-slate-200 whitespace-pre-wrap font-sans leading-relaxed max-h-40 overflow-y-auto select-all">{ytDesc}</pre>
+              </div>
+
+              <div className="rounded-2xl bg-[#0b1120] border border-[#1e2d4a] p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-emerald-300">💬 بوست واتساب / تليجرام للطلاب</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText("waPost", waPost)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-[11px]"
+                  >
+                    {copiedKey === "waPost" ? "✅ تم النسخ" : "نسخ البوست"}
+                  </button>
+                </div>
+                <pre className="text-[11px] text-slate-200 whitespace-pre-wrap font-sans leading-relaxed max-h-40 overflow-y-auto select-all">{waPost}</pre>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

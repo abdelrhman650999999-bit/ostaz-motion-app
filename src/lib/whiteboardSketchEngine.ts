@@ -457,6 +457,7 @@ export function renderVoiceWhiteboardFrame(params: {
   cameraZoom?: boolean;
   transitionMode?: "eraser" | "slide_pan" | "fade";
   penStyle?: "marker" | "highlighter";
+  showWaveform?: boolean;
 }) {
   const {
     ctx,
@@ -592,12 +593,29 @@ export function renderVoiceWhiteboardFrame(params: {
 
   let activePen: { x: number; y: number; color: string } | null = null;
 
-  // 2. Top Brand & Scene Counter
+  // 2. Top Brand, Scene Counter & Live Broadcast Vocal Waveform
   ctx.fillStyle = palette.sub;
   ctx.font = "700 18px Cairo, Tajawal, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillText(`${sceneIdx + 1} / ${scenes.length}`, 36, 36);
+
+  if (params.showWaveform !== false) {
+    ctx.save();
+    const bars = 20;
+    const baseX = 112;
+    const baseY = 36;
+    for (let b = 0; b < bars; b++) {
+      const wave = Math.abs(Math.sin(currentSec * 7.5 + b * 0.65) * Math.cos(currentSec * 3.1 + b * 0.32));
+      const bh = 5 + wave * 18;
+      ctx.fillStyle = b % 3 === 0 ? palette.accent : palette.blue;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.roundRect(baseX + b * 6, baseY - bh / 2, 3.5, bh, 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   ctx.textAlign = "right";
   ctx.fillStyle = palette.blue;
   ctx.fillText(`✍️ ${brandName || "أستاذ موشن PRO"}`, W - 64, 36);
@@ -888,4 +906,149 @@ export function renderVoiceWhiteboardFrame(params: {
   }
 
   ctx.restore();
+}
+
+/**
+ * Renders a 1080x1920 HD Vertical Lesson Summary Infographic Poster (PNG Data URL)
+ * ready for WhatsApp & Telegram student groups.
+ */
+export function renderLessonSummaryPoster(params: {
+  lessonTitle: string;
+  subject: string;
+  brandName: string;
+  scenes: VoiceWhiteboardScene[];
+  surface: WhiteboardSurface;
+}): string {
+  const W = 1080;
+  const H = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  const isDark = params.surface === "chalkboard";
+  const bg1 = isDark ? "#0F172A" : "#FFFDF7";
+  const bg2 = isDark ? "#1E293B" : "#FEF3C7";
+  const ink = isDark ? "#F8FAFC" : "#0F172A";
+  const sub = isDark ? "#CBD5E1" : "#475569";
+  const cardBg = isDark ? "rgba(30, 41, 59, 0.88)" : "#FFFFFF";
+  const cardBorder = isDark ? "rgba(251, 191, 36, 0.28)" : "rgba(15, 23, 42, 0.12)";
+  const accent = isDark ? "#FBBF24" : "#D97706";
+  const blue = isDark ? "#38BDF8" : "#1D4ED8";
+
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, bg1);
+  g.addColorStop(1, bg2);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Header Banner
+  const hdrGrad = ctx.createLinearGradient(56, 56, W - 56, 280);
+  hdrGrad.addColorStop(0, "#0F172A");
+  hdrGrad.addColorStop(1, "#1E3A8A");
+  ctx.fillStyle = hdrGrad;
+  ctx.beginPath();
+  ctx.roundRect(56, 56, W - 112, 230, 34);
+  ctx.fill();
+
+  ctx.direction = "rtl";
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#FBBF24";
+  ctx.font = "800 26px Cairo, Tajawal, sans-serif";
+  ctx.fillText(`📌 ملخص الدرس • ${params.subject || "مذكرة تفوق"}`, W - 96, 112);
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "900 48px Cairo, Tajawal, sans-serif";
+  ctx.fillText(
+    (params.lessonTitle || params.scenes[0]?.headline || "ملخص الشرح").slice(0, 48),
+    W - 96,
+    182,
+    W - 192
+  );
+
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = "700 24px Cairo, Tajawal, sans-serif";
+  ctx.fillText(`إعداد وتقديم: ${params.brandName || "أستاذ موشن PRO"}`, W - 96, 242);
+
+  // Scene Cards (up to 6 crisp cards)
+  const items = params.scenes.slice(0, 6);
+  const startY = 322;
+  const availH = H - startY - 120;
+  const gap = 22;
+  const cardH = Math.min(250, Math.floor((availH - gap * Math.max(0, items.length - 1)) / Math.max(1, items.length)));
+
+  items.forEach((sc, idx) => {
+    const cy = startY + idx * (cardH + gap);
+    ctx.save();
+    ctx.fillStyle = cardBg;
+    ctx.strokeStyle = cardBorder;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(56, cy, W - 112, cardH, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right Accent Strip
+    ctx.fillStyle = idx % 2 === 0 ? accent : blue;
+    ctx.beginPath();
+    ctx.roundRect(W - 68, cy + 20, 8, cardH - 40, 4);
+    ctx.fill();
+
+    // Number Circle
+    ctx.beginPath();
+    ctx.arc(W - 112, cy + 48, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "900 22px Cairo, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(idx + 1), W - 112, cy + 48);
+
+    // Headline
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = ink;
+    ctx.font = "900 32px Cairo, Tajawal, sans-serif";
+    ctx.fillText(sc.headline || `محور ${idx + 1}`, W - 150, cy + 48, W - 360);
+
+    // Highlight Badge (left side)
+    if (sc.highlightWord) {
+      ctx.fillStyle = isDark ? "rgba(251, 191, 36, 0.18)" : "#FEF3C7";
+      ctx.beginPath();
+      ctx.roundRect(80, cy + 24, 210, 44, 14);
+      ctx.fill();
+      ctx.fillStyle = isDark ? "#FDE68A" : "#B45309";
+      ctx.font = "800 20px Cairo, Tajawal, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`★ ${sc.highlightWord}`, 185, cy + 46, 192);
+    }
+
+    // Keywords bullets
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = sub;
+    ctx.font = "700 23px Cairo, Tajawal, sans-serif";
+    const kws = (sc.keywords || []).slice(0, 3);
+    kws.forEach((kw, ki) => {
+      const ky = cy + 90 + ki * 38;
+      if (ky + 28 < cy + cardH) {
+        ctx.fillText(`• ${kw}`, W - 102, ky, W - 200);
+      }
+    });
+    ctx.restore();
+  });
+
+  // Footer Bar
+  ctx.fillStyle = ink;
+  ctx.font = "800 22px Cairo, Tajawal, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    `✨ ${params.brandName || "أستاذ موشن PRO"} — شارك البوستر مع زملائك للاستفادة`,
+    W / 2,
+    H - 56
+  );
+
+  return canvas.toDataURL("image/png");
 }

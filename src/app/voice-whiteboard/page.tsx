@@ -18,6 +18,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
+  renderLessonSummaryPoster,
   renderVoiceWhiteboardFrame,
   SKETCH_OPTIONS,
   VoiceWhiteboardScene,
@@ -37,6 +38,8 @@ export default function VoiceWhiteboardPage() {
   const [transitionMode, setTransitionMode] = useState<"eraser" | "slide_pan" | "fade">("eraser");
   const [penStyle, setPenStyle] = useState<"marker" | "highlighter">("marker");
   const [studioVoiceClean, setStudioVoiceClean] = useState(true);
+  const [showWaveform, setShowWaveform] = useState(true);
+  const [generatingAiArt, setGeneratingAiArt] = useState(false);
   const [teleSlides, setTeleSlides] = useState<Array<{ title: string; notes: string }>>([]);
   const [teleIdx, setTeleIdx] = useState(0);
 
@@ -111,8 +114,9 @@ export default function VoiceWhiteboardPage() {
       cameraZoom,
       transitionMode,
       penStyle,
+      showWaveform,
     });
-  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom, transitionMode, penStyle]);
+  }, [scenes, currentSec, audioDuration, surface, brandName, showHand, showSubtitles, aspectMode, cameraZoom, transitionMode, penStyle, showWaveform]);
 
   // Animation loop synced strictly to the teacher's real voice audio clock
   useEffect(() => {
@@ -446,6 +450,10 @@ export default function VoiceWhiteboardPage() {
               brandName,
               showHand,
               showSubtitles,
+              cameraZoom,
+              transitionMode,
+              penStyle,
+              showWaveform,
             });
           }
           setCurrentSec(el.currentTime);
@@ -483,6 +491,99 @@ export default function VoiceWhiteboardPage() {
     }
   }
 
+  async function handleGenerateAiSceneArt() {
+    const sc = scenes[selectedSceneIdx];
+    if (!sc || generatingAiArt) return;
+    setGeneratingAiArt(true);
+    setErrMsg(null);
+    setOkMsg(null);
+    try {
+      const res = await fetch("/api/ai/slide-scene", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: sc.headline,
+          subtitle: (sc.keywords || []).join(" — "),
+          subject: subject || "دراسات اجتماعية",
+          imagePrompt: `${sc.headline} — ${(sc.keywords || []).slice(0, 2).join(", ")}`,
+          isLight: surface !== "chalkboard",
+        }),
+      });
+      const txt = await res.text();
+      const data = JSON.parse(txt);
+      if (!res.ok || !data.imageUrl) {
+        throw new Error(data.error || "تعذر توليد الرسمة للمشهد.");
+      }
+      setScenes((prev) =>
+        prev.map((item, i) =>
+          i === selectedSceneIdx ? { ...item, customImageUrl: data.imageUrl } : item
+        )
+      );
+      setOkMsg("🎨 تم توليد رسمة AI مخصصة لهذا المشهد وتكشفها اليد تدريجياً!");
+    } catch (e: unknown) {
+      setErrMsg(e instanceof Error ? e.message : "تعذر توليد الرسمة.");
+    } finally {
+      setGeneratingAiArt(false);
+    }
+  }
+
+  function handleUploadScenePhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      setScenes((prev) =>
+        prev.map((item, i) =>
+          i === selectedSceneIdx ? { ...item, customImageUrl: dataUrl } : item
+        )
+      );
+      setOkMsg("🖼️ تم إضافة صورتك/خريطتك للمشهد بنجاح!");
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  }
+
+  function handleExportSummaryPoster() {
+    if (scenes.length === 0) return;
+    const pngUrl = renderLessonSummaryPoster({
+      lessonTitle: lessonTitle || scenes[0]?.headline || "ملخص الدرس",
+      subject,
+      brandName,
+      scenes,
+      surface,
+    });
+    if (!pngUrl) return;
+    const a = document.createElement("a");
+    const safe = (lessonTitle || "ostaz-lesson-poster").replace(/[\\/:*?"<>|]/g, "").slice(0, 38);
+    a.href = pngUrl;
+    a.download = `${safe}-poster.png`;
+    a.click();
+    setOkMsg("🖼️ تم تحميل بوستر ملخص الدرس (1080×1920 HD) جاهز للواتساب والتليجرام!");
+  }
+
+  function handleAddScene() {
+    const lastEnd = scenes.length ? scenes[scenes.length - 1].endSec : 0;
+    const newSc: VoiceWhiteboardScene = {
+      startSec: Number(lastEnd.toFixed(1)),
+      endSec: Number((lastEnd + 6).toFixed(1)),
+      headline: `محور جديد #${scenes.length + 1}`,
+      keywords: ["نقطة شرح أولى", "نقطة شرح ثانية"],
+      highlightWord: "معلومة هامة",
+      sketchType: "lightbulb_idea",
+      subtitle: "",
+    };
+    setScenes((prev) => [...prev, newSc]);
+    setSelectedSceneIdx(scenes.length);
+  }
+
+  function handleDeleteScene() {
+    if (scenes.length <= 1) return;
+    setScenes((prev) => prev.filter((_, i) => i !== selectedSceneIdx));
+    setSelectedSceneIdx((i) => Math.max(0, i - 1));
+  }
+
   const activeEditScene = scenes[selectedSceneIdx];
 
   return (
@@ -502,7 +603,7 @@ export default function VoiceWhiteboardPage() {
                 وايت بورد أنيميشن بصوتك
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
-                v13.0
+                v14.0
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -512,6 +613,14 @@ export default function VoiceWhiteboardPage() {
         </div>
         {scenes.length > 0 && (
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleExportSummaryPoster}
+              className="px-3 py-2 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black text-xs hidden sm:flex items-center gap-1"
+              title="تصدير بوستر ملخص الدرس 1080x1920 للواتساب والتليجرام"
+            >
+              <span>🖼️ بوستر ملخص</span>
+            </button>
             <button
               type="button"
               onClick={handleConvertToPowerPoint}
@@ -662,6 +771,26 @@ export default function VoiceWhiteboardPage() {
             >
               🎙️ تنقية صوت استوديو: {studioVoiceClean ? "مفعّلة" : "عادي"}
             </button>
+            <button
+              type="button"
+              onClick={() => setShowWaveform((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${
+                showWaveform
+                  ? "bg-sky-500/20 border-sky-400 text-sky-200"
+                  : "bg-[#0b1120] border-[#2a3f66] text-slate-400"
+              }`}
+            >
+              〰️ موجات الصوت: {showWaveform ? "مفعّلة" : "مخفية"}
+            </button>
+            {scenes.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportSummaryPoster}
+                className="sm:hidden px-3 py-1.5 rounded-xl text-[11px] font-black border bg-sky-500/20 border-sky-400 text-sky-200"
+              >
+                🖼️ بوستر ملخص HD
+              </button>
+            )}
             {scenes.length > 0 && (
               <button
                 type="button"
@@ -769,9 +898,13 @@ export default function VoiceWhiteboardPage() {
             <div className="rounded-3xl overflow-hidden border border-[#2a3f66] shadow-2xl bg-white relative">
               <canvas
                 ref={canvasRef}
-                width={1280}
-                height={720}
-                className="w-full aspect-video block"
+                width={aspectMode === "9:16" ? 720 : 1280}
+                height={aspectMode === "9:16" ? 1280 : 720}
+                className={
+                  aspectMode === "9:16"
+                    ? "w-full max-w-[380px] mx-auto aspect-[9/16] block"
+                    : "w-full aspect-video block"
+                }
               />
             </div>
 
@@ -871,11 +1004,63 @@ export default function VoiceWhiteboardPage() {
               ))}
             </div>
 
-            {/* Quick Scene Customizer */}
+            {/* Quick Scene Customizer PRO */}
             {activeEditScene && (
               <div className="bg-[#111a2e] border border-[#1e2d4a] rounded-2xl p-3.5 flex flex-col gap-2.5">
-                <div className="text-xs font-black text-amber-300">
-                  تعديل المشهد #{selectedSceneIdx + 1} (اختياري)
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs font-black text-amber-300">
+                    تعديل المشهد #{selectedSceneIdx + 1} (اختياري)
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleGenerateAiSceneArt}
+                      disabled={generatingAiArt}
+                      className="px-2.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-950 font-black text-[11px] flex items-center gap-1 disabled:opacity-50"
+                    >
+                      {generatingAiArt ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>🎨 ولّد رسمة AI للمشهد</span>
+                    </button>
+                    <label className="px-2.5 py-1.5 rounded-xl bg-[#0b1120] border border-[#2a3f66] hover:border-sky-400 text-sky-200 font-bold text-[11px] cursor-pointer">
+                      <span>🖼️ ارفع خريطة / صورة</span>
+                      <input type="file" accept="image/*" onChange={handleUploadScenePhoto} className="hidden" />
+                    </label>
+                    {activeEditScene.customImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScenes((prev) =>
+                            prev.map((s, i) =>
+                              i === selectedSceneIdx ? { ...s, customImageUrl: undefined } : s
+                            )
+                          )
+                        }
+                        className="px-2 py-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold text-[11px]"
+                      >
+                        ✕ إزالة الصورة
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddScene}
+                      className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-bold text-[11px]"
+                    >
+                      + مشهد جديد
+                    </button>
+                    {scenes.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleDeleteScene}
+                        className="px-2 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 font-bold text-[11px]"
+                      >
+                        🗑️ حذف
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
@@ -924,6 +1109,40 @@ export default function VoiceWhiteboardPage() {
                       </option>
                     ))}
                   </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2 rounded-xl bg-[#0b1120] border border-[#1e2d4a] px-3 py-1.5 text-[11px] text-slate-300">
+                    <span>بداية المشهد (ثانية):</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={activeEditScene.startSec}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        setScenes((prev) =>
+                          prev.map((s, i) => (i === selectedSceneIdx ? { ...s, startSec: val } : s))
+                        );
+                      }}
+                      className="w-16 bg-transparent text-left text-amber-300 font-black focus:outline-none"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 rounded-xl bg-[#0b1120] border border-[#1e2d4a] px-3 py-1.5 text-[11px] text-slate-300">
+                    <span>نهاية المشهد (ثانية):</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      value={activeEditScene.endSec}
+                      onChange={(e) => {
+                        const val = Math.max(activeEditScene.startSec + 1, Number(e.target.value) || 1);
+                        setScenes((prev) =>
+                          prev.map((s, i) => (i === selectedSceneIdx ? { ...s, endSec: val } : s))
+                        );
+                      }}
+                      className="w-16 bg-transparent text-left text-amber-300 font-black focus:outline-none"
+                    />
+                  </label>
                 </div>
               </div>
             )}

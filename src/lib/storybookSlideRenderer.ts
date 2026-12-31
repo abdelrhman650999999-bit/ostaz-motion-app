@@ -1463,21 +1463,46 @@ export async function renderStorybookSlideHD(params: {
     items.forEach((st, i) => {
       const sx = contentX + (items.length - 1 - i) * (cardW + gap);
       const col = activeTheme.accents[i % activeTheme.accents.length];
-      drawDesignerCard(ctx, sx, bodyTop + 34, cardW, availH - 68, activeTheme, {
+      const cardY = bodyTop + 34;
+      const cardH = availH - 68;
+      drawDesignerCard(ctx, sx, cardY, cardW, cardH, activeTheme, {
         accentColor: col,
         accentSide: "top",
         radius: 26,
       });
-      drawAutoFitArabicText(ctx, String(st.value || "—"), sx + 20, bodyTop + 96, cardW - 40, 128, {
+      // Soft Apple Keynote hero numeral glow halo + sleek accent divider
+      ctx.save();
+      const halo = ctx.createRadialGradient(
+        sx + cardW / 2,
+        cardY + 115,
+        12,
+        sx + cardW / 2,
+        cardY + 115,
+        Math.min(130, cardW * 0.45)
+      );
+      halo.addColorStop(0, `${col}${activeTheme.isLight ? "1c" : "2e"}`);
+      halo.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = halo;
+      ctx.fillRect(sx + 8, cardY + 14, cardW - 16, 200);
+      ctx.restore();
+
+      drawAutoFitArabicText(ctx, String(st.value || "—"), sx + 20, cardY + 66, cardW - 40, 124, {
         fontFamily,
-        maxSize: 66,
+        maxSize: 68,
         minSize: 32,
         maxLines: 1,
         color: col,
         align: "center",
         weight: "900",
       });
-      drawAutoFitArabicText(ctx, String(st.label || ""), sx + 24, bodyTop + 236, cardW - 48, 130, {
+
+      ctx.save();
+      ctx.fillStyle = `${col}55`;
+      drawRoundRect(ctx, sx + cardW / 2 - 28, cardY + 200, 56, 4, 2);
+      ctx.fill();
+      ctx.restore();
+
+      drawAutoFitArabicText(ctx, String(st.label || ""), sx + 24, cardY + 222, cardW - 48, cardH - 246, {
         fontFamily,
         maxSize: 26,
         minSize: 16,
