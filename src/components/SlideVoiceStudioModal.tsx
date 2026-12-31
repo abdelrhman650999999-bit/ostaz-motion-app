@@ -341,7 +341,7 @@ export default function SlideVoiceStudioModal({
 
           // Live Lip-Sync Teacher Avatar in bottom-left corner
           if (avatarStyle !== "none") {
-            analyser.getByteFrequencyData(freqBuf);
+            analyser.getByteFrequencyData(freqBuf as Parameters<AnalyserNode["getByteFrequencyData"]>[0]);
             let sum = 0;
             for (let b = 0; b < 14; b++) sum += freqBuf[b];
             const energy = Math.min(1, sum / (14 * 170));

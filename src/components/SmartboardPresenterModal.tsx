@@ -181,7 +181,7 @@ export default function SmartboardPresenterModal({
           if (avatarStyle !== "none") {
             let energy = 0;
             if (analyserRef.current && freqBufRef.current) {
-              analyserRef.current.getByteFrequencyData(freqBufRef.current);
+              analyserRef.current.getByteFrequencyData(freqBufRef.current as Parameters<AnalyserNode["getByteFrequencyData"]>[0]);
               let s = 0;
               for (let b = 0; b < 14; b++) s += freqBufRef.current[b];
               energy = Math.min(1, s / (14 * 155));

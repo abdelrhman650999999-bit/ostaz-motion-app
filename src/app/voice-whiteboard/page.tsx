@@ -106,7 +106,7 @@ export default function VoiceWhiteboardPage() {
     if (!ctx) return;
     let liveLevels: number[] | undefined;
     if (playing && analyserRef.current && freqBufRef.current) {
-      analyserRef.current.getByteFrequencyData(freqBufRef.current);
+      analyserRef.current.getByteFrequencyData(freqBufRef.current as Parameters<AnalyserNode["getByteFrequencyData"]>[0]);
       liveLevels = Array.from(freqBufRef.current.slice(0, 22)).map((v) => v / 255);
     }
     renderVoiceWhiteboardFrame({
@@ -459,7 +459,7 @@ export default function VoiceWhiteboardPage() {
           if (ctx) {
             let expLevels: number[] | undefined;
             if (analyserRef.current && freqBufRef.current) {
-              analyserRef.current.getByteFrequencyData(freqBufRef.current);
+              analyserRef.current.getByteFrequencyData(freqBufRef.current as Parameters<AnalyserNode["getByteFrequencyData"]>[0]);
               expLevels = Array.from(freqBufRef.current.slice(0, 22)).map((v) => v / 255);
             }
             renderVoiceWhiteboardFrame({
